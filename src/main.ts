@@ -1,16 +1,23 @@
 import * as THREE from 'three/webgpu';
-import { OrbitRig } from './camera/rig';
+import { ChaseRig } from './camera/rig';
 import { Input } from './core/input';
-import { createLoop } from './core/loop';
+import { createLoop, TICK_DT } from './core/loop';
 import { createTuningPanel, Readout } from './debug/panel';
-import { altitudeOf, copySuitState, createSuitState } from './flight/state';
+import { Reticle } from './debug/reticle';
+import { bandOf, stepSuit } from './flight/controller';
+import { altitudeOf, createSuitState, type SuitState } from './flight/state';
 import { createSuitPlaceholder } from './flight/suitPlaceholder';
 import { PHYSICS_VERSION, tuning } from './flight/tuning';
-import { createTestWorld, TOWER } from './world/testWorld';
+import { createTestWorld, surfaceBelow, TOWER } from './world/testWorld';
 
 const SKY_COLOR = '#a9c4dc';
 
-async function start(readoutElement: HTMLElement): Promise<void> {
+function describeMode(suit: SuitState): string {
+  if (suit.mode !== 'Flight') return suit.mode;
+  return `Flight (${bandOf(suit.velocity.length(), tuning.speed)})`;
+}
+
+async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): Promise<void> {
   // Add ?webgl to the URL to test the WebGL 2 fallback on a WebGPU machine.
   const forceWebGL = new URLSearchParams(location.search).has('webgl');
   const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL });
@@ -38,38 +45,53 @@ async function start(readoutElement: HTMLElement): Promise<void> {
   resize();
 
   const input = new Input(renderer.domElement);
-  const rig = new OrbitRig(camera, renderer.domElement);
   const readout = new Readout(readoutElement);
+  const reticle = new Reticle(reticleElement);
   createTuningPanel(tuning, PHYSICS_VERSION);
 
-  const roof = new THREE.Vector3(TOWER.x, TOWER.height, TOWER.z);
-  const suit = createSuitState(roof);
-  const previousSuit = createSuitState(roof);
+  let suit = createSuitState(new THREE.Vector3(TOWER.x, TOWER.height, TOWER.z));
+  let previousSuit = suit;
+  const rig = new ChaseRig(camera, tuning.camera, suit);
+  const aim = new THREE.Vector3();
 
   const frame = createLoop({
     tick() {
-      copySuitState(suit, previousSuit);
-      rig.tick(input.sample());
-      // M2: the flight controller advances `suit` here.
+      previousSuit = suit;
+      suit = stepSuit(suit, input.sample(), tuning, surfaceBelow, TICK_DT);
+      rig.tick(suit, TICK_DT);
     },
     render(alpha, frameSeconds) {
       suitMesh.position.lerpVectors(previousSuit.position, suit.position, alpha);
       suitMesh.quaternion.slerpQuaternions(previousSuit.orientation, suit.orientation, alpha);
       rig.render(suitMesh.position, alpha);
+      aim.lerpVectors(previousSuit.aim, suit.aim, alpha).normalize();
+      reticle.update(camera, aim, suit.mode === 'Flight');
+      renderer.render(scene, camera);
+      // After rendering: the renderer resets these counters at the start of every frame.
+      const { drawCalls, triangles } = renderer.info.render;
       readout.update(
-        { state: suit.mode, speed: suit.velocity.length(), altitude: altitudeOf(suit), backend },
+        {
+          state: describeMode(suit),
+          speed: suit.velocity.length(),
+          altitude: altitudeOf(suit),
+          backend,
+          drawCalls,
+          triangles,
+        },
         frameSeconds,
       );
-      renderer.render(scene, camera);
     },
   });
   await renderer.setAnimationLoop(frame);
 }
 
 const readoutElement = document.getElementById('readout');
-if (!readoutElement) throw new Error('#readout is missing from index.html');
+const reticleElement = document.getElementById('reticle');
+if (!readoutElement || !reticleElement) {
+  throw new Error('#readout or #reticle is missing from index.html');
+}
 
-start(readoutElement).catch((error: unknown) => {
+start(readoutElement, reticleElement).catch((error: unknown) => {
   console.error(error);
   readoutElement.textContent = `Could not start: ${String(error)}`;
 });

@@ -20,6 +20,8 @@ export interface ReadoutValues {
   speed: number;
   altitude: number;
   backend: string;
+  drawCalls: number;
+  triangles: number;
 }
 
 const FPS_WINDOW_SECONDS = 0.5;
@@ -45,6 +47,8 @@ export class Readout {
       `altitude ${values.altitude.toFixed(1)} m`,
       `fps      ${this.fps.toFixed(0)}`,
       `renderer ${values.backend}`,
+      `draws    ${values.drawCalls}`,
+      `tris     ${values.triangles.toLocaleString('en-US')}`,
     ].join('\n');
   }
 }

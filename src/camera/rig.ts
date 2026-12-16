@@ -1,57 +1,47 @@
-import { MathUtils, Vector3, type PerspectiveCamera } from 'three/webgpu';
-import type { InputState } from '../core/input';
+import { Matrix4, Quaternion, Vector3, type PerspectiveCamera } from 'three/webgpu';
+import { steeringFrame } from '../flight/controller';
+import { blend, WORLD_UP } from '../flight/math';
+import type { SuitState } from '../flight/state';
+import type { Tuning } from '../flight/tuning';
 
-const RADIANS_PER_PIXEL = 0.0025;
-const START_DISTANCE = 8;
-const MIN_DISTANCE = 4;
-const MAX_DISTANCE = 1500;
-const ZOOM_PER_WHEEL_PIXEL = 0.002;
-const MIN_PITCH = 0.05;
-const MAX_PITCH = 1.4;
+/** Lowest the camera may go, so looking up from the ground doesn't put it under the floor. */
+const MIN_HEIGHT = 0.5;
 
-/**
- * Temporary mouse-orbit camera (scroll to zoom), only so the M1 world can be looked around.
- * Replaced by the real follow rig in M3.
- */
-export class OrbitRig {
-  private yaw = 0;
-  private pitch = 0.3;
-  private distance = START_DISTANCE;
-  private previousYaw = this.yaw;
-  private previousPitch = this.pitch;
-  private readonly offset = new Vector3();
+/** The view this state calls for: along the nose in Flight, along the aim otherwise. */
+function viewFor(suit: SuitState): Quaternion {
+  if (suit.mode === 'Flight') return steeringFrame(suit);
+  return new Quaternion().setFromRotationMatrix(
+    new Matrix4().lookAt(new Vector3(), suit.aim, WORLD_UP),
+  );
+}
+
+/** Temporary chase camera, just enough to fly with. Replaced by the real follow rig in M3. */
+export class ChaseRig {
+  private view: Quaternion;
+  private previousView: Quaternion;
 
   constructor(
     private readonly camera: PerspectiveCamera,
-    canvas: HTMLElement,
+    private readonly tuning: Tuning['camera'],
+    suit: SuitState,
   ) {
-    canvas.addEventListener('wheel', this.onWheel, { passive: true });
+    this.view = viewFor(suit);
+    this.previousView = this.view;
   }
 
-  tick(input: InputState): void {
-    this.previousYaw = this.yaw;
-    this.previousPitch = this.pitch;
-    this.yaw -= input.mouseDx * RADIANS_PER_PIXEL;
-    this.pitch = MathUtils.clamp(
-      this.pitch + input.mouseDy * RADIANS_PER_PIXEL,
-      MIN_PITCH,
-      MAX_PITCH,
-    );
+  tick(suit: SuitState, dt: number): void {
+    this.previousView = this.view;
+    this.view = this.view.clone().slerp(viewFor(suit), blend(this.tuning.response, dt));
   }
 
   render(target: Vector3, alpha: number): void {
-    const yaw = MathUtils.lerp(this.previousYaw, this.yaw, alpha);
-    const pitch = MathUtils.lerp(this.previousPitch, this.pitch, alpha);
-    this.offset.setFromSphericalCoords(this.distance, Math.PI / 2 - pitch, yaw);
-    this.camera.position.copy(target).add(this.offset);
-    this.camera.lookAt(target);
+    const { position, quaternion } = this.camera;
+    quaternion.slerpQuaternions(this.previousView, this.view, alpha);
+    position
+      .set(0, this.tuning.height, this.tuning.distance)
+      .applyQuaternion(quaternion)
+      .add(target);
+    position.y = Math.max(position.y, MIN_HEIGHT);
+    this.camera.updateMatrixWorld();
   }
-
-  private readonly onWheel = (e: WheelEvent): void => {
-    this.distance = MathUtils.clamp(
-      this.distance * Math.exp(e.deltaY * ZOOM_PER_WHEEL_PIXEL),
-      MIN_DISTANCE,
-      MAX_DISTANCE,
-    );
-  };
 }
