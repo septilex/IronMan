@@ -50,7 +50,7 @@ export function generateBoxes(seed = WORLD_SEED): BoxSpec[] {
   return boxes;
 }
 
-const BUILDINGS: readonly BoxSpec[] = [TOWER, ...generateBoxes()];
+export const BUILDINGS: readonly BoxSpec[] = [TOWER, ...generateBoxes()];
 
 /** Height of the highest roof at (x, z) that is at or below `feet`, or the ground (0). */
 export function surfaceBelow(x: number, z: number, feet: number): number {

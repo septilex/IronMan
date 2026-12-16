@@ -34,7 +34,7 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
   const suitMesh = createSuitPlaceholder();
   scene.add(suitMesh);
 
-  const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 4000);
+  const camera = new THREE.PerspectiveCamera(tuning.camera.fov, 1, 0.3, 4000);
   const resize = (): void => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
@@ -51,7 +51,7 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
 
   let suit = createSuitState(new THREE.Vector3(TOWER.x, TOWER.height, TOWER.z));
   let previousSuit = suit;
-  const rig = new ChaseRig(camera, tuning.camera, suit);
+  const rig = new ChaseRig(camera, tuning, suit);
   const aim = new THREE.Vector3();
 
   const frame = createLoop({

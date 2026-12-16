@@ -1,5 +1,5 @@
 /** Bump whenever flight feel changes, and say why in CHANGELOG.md. */
-export const PHYSICS_VERSION = 2;
+export const PHYSICS_VERSION = 3;
 
 /**
  * Every feel constant lives here, grouped; the debug panel builds one folder per group.
@@ -98,11 +98,25 @@ export const tuning = {
     /** Roll rate back to upright per degree of tilt, when not rolling or pitching. */
     levelGain: 2,
   },
-  /** Temporary chase camera; replaced in M3. */
   camera: {
     distance: 8,
+    boostDistance: 13,
     height: 1.8,
-    response: 14,
+    fov: 60,
+    boostFov: 80,
+    /** Natural frequency (Hz) of the critically damped camera boom. */
+    springFrequency: 4,
+    /** Horizon recovery, fading out at this pitch rate (degrees/s) during loops. */
+    levelResponse: 4,
+    loopPitchRate: 45,
+    /** Maximum camera bank in degrees, even if the suit rolls completely over. */
+    bank: 10,
+    loopBank: 28,
+    /** Lateral and vertical shake at full boost, in metres and Hz. */
+    shakeAmplitude: 0.035,
+    shakeFrequencyX: 11,
+    shakeFrequencyY: 14,
+    clipRadius: 0.5,
   },
 };
 

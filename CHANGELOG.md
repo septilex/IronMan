@@ -2,6 +2,11 @@
 
 One entry per `PHYSICS_VERSION` (see `src/flight/tuning.ts`).
 
+## 3 (Milestone 3)
+Camera only. Spring follow, velocity tracking, partial roll, speed-based framing and Boost
+shake change the sense of speed and turning. The camera pulls in near obstacles. Suit physics
+and controls are unchanged.
+
 ## 2 (Milestone 2)
 First flight controller: hover, flight, speed bands, mouse-aim and arrow steering, auto-bank,
 takeoff, and a basic manual landing.
