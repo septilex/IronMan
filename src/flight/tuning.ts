@@ -1,5 +1,5 @@
 /** Bump whenever flight feel changes, and say why in CHANGELOG.md. */
-export const PHYSICS_VERSION = 3;
+export const PHYSICS_VERSION = 4;
 
 /**
  * Every feel constant lives here, grouped; the debug panel builds one folder per group.
@@ -16,6 +16,13 @@ export const tuning = {
     lookRate: 100,
     /** How far up or down you can look on the ground and in hover. */
     maxLookPitch: 60,
+  },
+  ground: {
+    walkSpeed: 4,
+  },
+  collision: {
+    /** Separation in metres for sweeps and the walking controller. */
+    skin: 0.01,
   },
   hover: {
     maxSpeed: 8,
@@ -38,15 +45,20 @@ export const tuning = {
     duration: 0.7,
   },
   landing: {
-    /** Holding C this close to a surface starts a landing. */
+    /** Descend or hold C within this distance to land on a gentle surface. */
     startHeight: 6,
+    maxSlope: 30,
     /** Descent speed = height × this, kept between the two speeds below. */
     descentRate: 1.2,
     minDescentSpeed: 1,
     maxDescentSpeed: 5,
   },
   impact: {
+    /** Speed into the surface, excluding motion parallel to it. */
+    threshold: 25,
+    restitution: 0.2,
     staggerTime: 0.5,
+    shakeAmplitude: 0.24,
   },
   speed: {
     cruise: 40,

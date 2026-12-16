@@ -5,11 +5,9 @@ import {
   noseOf, rightOf, rollToLevel, rotationBetween, steerVelocity, tilt, toLocal, turnAxis, upOf,
   valueAtSpeed, withSpeed, WORLD_UP,
 } from './math';
-import { altitudeOf, SUIT_HEIGHT, type FlightMode, type SuitState } from './state';
+import type { CollisionWorld } from './collision';
+import type { FlightMode, SuitState } from './state';
 import type { BandValues, Tuning } from './tuning';
-
-/** Height of the highest surface at (x, z) that is at or below `feet`. */
-export type SurfaceBelow = (x: number, z: number, feet: number) => number;
 
 export type Band = keyof BandValues;
 
@@ -18,16 +16,15 @@ const BODY_Z = new Vector3(0, 0, 1);
 /** Below this a horizontal direction is too short to give a heading. */
 const MIN_HEADING_LENGTH = 0.01;
 
-/** Advances the suit by one tick. Pure: same inputs, same result, and `suit` is not changed. */
+/** Compute the requested velocity first, then constrain this tick against the world. */
 export function stepSuit(
   suit: SuitState,
   input: InputState,
   tuning: Tuning,
-  surfaceBelow: SurfaceBelow,
+  collisions: CollisionWorld,
   dt: number,
 ): SuitState {
-  const feet = altitudeOf(suit);
-  const height = feet - surfaceBelow(suit.position.x, suit.position.z, feet);
+  const height = collisions.landingHeight(suit.position, tuning.landing);
   const mode = nextMode(suit, input, tuning, height);
   const current: SuitState =
     mode === suit.mode
@@ -38,13 +35,14 @@ export function stepSuit(
     mode === 'Flight'
       ? stepFlight(current, input, tuning, dt)
       : stepUpright(current, input, tuning, height, dt);
-  moved.position = suit.position.clone().addScaledVector(moved.velocity, dt);
-  return restOnSurface(moved, feet, surfaceBelow);
+  return collisions.move(moved, tuning, dt);
 }
 
 function nextMode(suit: SuitState, input: InputState, tuning: Tuning, height: number): FlightMode {
   const { held, pressed } = input;
   const { startHeight } = tuning.landing;
+  const land = height <= startHeight && !held.has('Space') &&
+    (held.has('KeyC') || suit.velocity.y < 0);
   switch (suit.mode) {
     case 'Grounded':
       return pressed.has('Space') ? 'Takeoff' : 'Grounded';
@@ -52,17 +50,17 @@ function nextMode(suit: SuitState, input: InputState, tuning: Tuning, height: nu
       return suit.modeTime >= tuning.takeoff.duration ? 'Hover' : 'Takeoff';
     case 'Hover':
       if (held.has('KeyW') && shiftHeld(input) && !held.has('KeyS')) return 'Flight';
-      if (held.has('KeyC') && !held.has('Space') && height <= startHeight) return 'Landing';
-      return 'Hover';
+      return land ? 'Landing' : 'Hover';
     case 'Flight': {
       const slowing = held.has('KeyS') || throttleBand(input) === undefined;
-      return slowing && suit.velocity.length() <= tuning.hover.maxSpeed ? 'Hover' : 'Flight';
+      if (suit.velocity.length() > tuning.hover.maxSpeed) return 'Flight';
+      if (land) return 'Landing';
+      return slowing ? 'Hover' : 'Flight';
     }
     case 'Landing':
-      // Touching down is handled by restOnSurface. Drifting off a roof edge cancels.
+      // Drifting off a roof edge or commanding a climb cancels the descent.
       return held.has('Space') || height > startHeight ? 'Hover' : 'Landing';
     case 'Impact':
-      // Nothing enters Impact until collision exists (M4).
       return suit.modeTime >= tuning.impact.staggerTime ? 'Hover' : 'Impact';
   }
 }
@@ -80,7 +78,7 @@ function stepUpright(
   const heading = headingOf(aim);
 
   // Velocity the player wants, in heading axes, as a fraction of hover speed.
-  const steerable = suit.mode === 'Hover' || suit.mode === 'Takeoff';
+  const steerable = suit.mode === 'Grounded' || suit.mode === 'Hover' || suit.mode === 'Takeoff';
   const wanted = steerable
     ? new Vector3(axis(input, 'KeyD', 'KeyA'), 0, axis(input, 'KeyS', 'KeyW')).clampLength(0, 1)
     : new Vector3();
@@ -103,7 +101,9 @@ function stepUpright(
 
   const velocity = new Vector3();
   let lean = new Quaternion();
-  if (suit.mode !== 'Grounded') {
+  if (suit.mode === 'Grounded') {
+    velocity.copy(wanted).multiplyScalar(tuning.ground.walkSpeed).applyQuaternion(heading);
+  } else {
     const target = wanted.clone().multiplyScalar(hover.maxSpeed).applyQuaternion(heading);
     const follow = blend(hover.velocityResponse, dt);
     velocity.set(
@@ -279,20 +279,6 @@ function lookAround(suit: SuitState, input: InputState, tuning: Tuning, dt: numb
   const elevation = Math.asin(MathUtils.clamp(suit.aim.y, -1, 1)) + raise;
   const clamped = MathUtils.clamp(elevation, -limit, limit);
   return flat.multiplyScalar(Math.cos(clamped)).setY(Math.sin(clamped)).normalize();
-}
-
-/** The only solid things before M4: the ground plane, and the surface a Landing is aimed at. */
-function restOnSurface(moved: SuitState, oldFeet: number, surfaceBelow: SurfaceBelow): SuitState {
-  const { x, z } = moved.position;
-  const landing = moved.mode === 'Landing';
-  // Measured from last tick's feet, so a fast descent cannot skip past the surface.
-  const floor = landing ? surfaceBelow(x, z, oldFeet) : 0;
-  if (altitudeOf(moved) > floor) return moved;
-
-  moved.position.y = floor + SUIT_HEIGHT / 2;
-  if (landing) return { ...moved, mode: 'Grounded', modeTime: 0, velocity: new Vector3() };
-  moved.velocity.y = Math.max(0, moved.velocity.y);
-  return moved;
 }
 
 /** +1, -1 or 0 from a pair of opposing keys. */

@@ -90,6 +90,19 @@ describe('chase rig', () => {
     expect(upOf(camera.quaternion).y).toBeGreaterThan(0.8);
   });
 
+  it('shakes briefly on impact and settles by the end of the stagger', () => {
+    const suit = flying(0);
+    suit.mode = 'Impact';
+    const { camera, rig } = setup(suit);
+    rig.tick(suit, TICK_DT);
+    rig.render(suit.position, 1);
+    expect(Math.abs(camera.position.x)).toBeGreaterThan(0);
+    suit.modeTime = tuning.impact.staggerTime;
+    rig.tick(suit, TICK_DT);
+    rig.render(suit.position, 1);
+    expect(camera.position.x).toBeCloseTo(0);
+  });
+
   it('interpolates FOV, extends the boom and adds repeatable shake only at Boost', () => {
     const suit = flying();
     const { camera, rig } = setup(suit);

@@ -1,23 +1,27 @@
 import { Quaternion, Vector3 } from 'three/webgpu';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import type { InputState } from '../src/core/input';
 import { TICK_DT, TICK_RATE } from '../src/core/loop';
 import { createRandom } from '../src/core/random';
+import { contactVelocity, createCollisionWorld } from '../src/flight/collision';
 import { bandOf, steeringFrame, stepSuit } from '../src/flight/controller';
 import {
   aimError, clampToCone, integrateOrientation, noseOf, rightOf, rotationBetween, tilt, upOf,
   valueAtSpeed,
 } from '../src/flight/math';
-import { altitudeOf, createSuitState, type FlightMode, type SuitState } from '../src/flight/state';
+import { altitudeOf, createSuitState, SUIT_RADIUS, type FlightMode, type SuitState } from '../src/flight/state';
 import { tuning, type Tuning } from '../src/flight/tuning';
-import { surfaceBelow, TOWER } from '../src/world/testWorld';
+import { TOWER } from '../src/world/testWorld';
+
+const collisions = await createCollisionWorld(tuning);
+afterAll(() => collisions.free());
 
 function keys(held: string[], extra: Partial<InputState> = {}): InputState {
   return { held: new Set(held), pressed: new Set(), mouseDx: 0, mouseDy: 0, ...extra };
 }
 
 function step(suit: SuitState, input: InputState, t: Tuning = tuning): SuitState {
-  return stepSuit(suit, input, t, surfaceBelow, TICK_DT);
+  return stepSuit(suit, input, t, collisions, TICK_DT);
 }
 
 /** Holds the same input for a while. `watch` sees every tick. */
@@ -123,8 +127,13 @@ describe('states', () => {
   it('never goes below the ground, even diving at Boost', () => {
     const dive = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
     const start = { ...airborne('Flight', 100), orientation: dive, aim: noseOf(dive) };
-    const end = run(start, 20, ['KeyB'], (s) => expect(altitudeOf(s)).toBeGreaterThanOrEqual(0));
-    expect(altitudeOf(end)).toBeCloseTo(0);
+    let bounced = false;
+    const end = run(start, 20, ['KeyB'], (s) => {
+      expect(altitudeOf(s)).toBeGreaterThanOrEqual(0);
+      if (s.mode === 'Impact' && s.velocity.y > 0) bounced = true;
+    });
+    expect(bounced).toBe(true);
+    expect(end.mode).toBe('Hover');
   });
 
   it('recovers from Impact', () => {
@@ -136,6 +145,116 @@ describe('states', () => {
     const copy = structuredClone(before);
     step(before, keys(['KeyB', 'ArrowUp', 'KeyD'], { mouseDx: 30 }));
     expect(structuredClone(before)).toEqual(copy);
+  });
+});
+
+describe('collision and landing', () => {
+  it('stops a Boost sweep at the first thin wall and staggers before returning to Hover', async () => {
+    const wall = { x: 0, z: 0, width: 10, height: 10, depth: 0.1 };
+    const world = await createCollisionWorld(tuning, [wall, { ...wall, z: -1 }]);
+    try {
+      const start = airborne('Flight', tuning.speed.boost);
+      start.position.set(0, 5, 1);
+      const hit = stepSuit(start, keys(['KeyB']), tuning, world, TICK_DT);
+      expect(hit.mode).toBe('Impact');
+      expect(hit.position.z).toBeCloseTo(wall.depth / 2 + SUIT_RADIUS + tuning.collision.skin, 2);
+      expect(hit.velocity.z).toBeCloseTo(tuning.speed.boost * tuning.impact.restitution, 1);
+      let suit = hit;
+      for (let i = 0; i < TICK_RATE * tuning.impact.staggerTime - 1; i++) {
+        suit = stepSuit(suit, keys(['KeyW', 'ShiftLeft']), tuning, world, TICK_DT);
+        expect(suit.mode).toBe('Impact');
+      }
+      expect(suit.position.z).toBeGreaterThan(hit.position.z);
+      for (let i = 0; i < 3; i++) suit = stepSuit(suit, keys([]), tuning, world, TICK_DT);
+      expect(suit.mode).toBe('Hover');
+    } finally {
+      world.free();
+    }
+  });
+
+  it('slides on glancing hits and bounces on hard inward hits only', () => {
+    const normal = new Vector3(0, 0, 1);
+    const graze = contactVelocity(new Vector3(100, 1, -24), normal, tuning.impact);
+    expect(graze.hard).toBe(false);
+    expect(graze.velocity).toEqual(new Vector3(100, 1, 0));
+    const hit = contactVelocity(new Vector3(10, 0, -26), normal, tuning.impact);
+    expect(hit.hard).toBe(true);
+    expect(hit.velocity.x).toBe(10);
+    expect(hit.velocity.z).toBeGreaterThan(0);
+  });
+
+  it('keeps sliding along the tower under continuous diagonal input', () => {
+    const start = createSuitState(new Vector3(0, 40, TOWER.depth / 2 + 1));
+    const end = run({ ...start, mode: 'Hover' }, 2, ['KeyW', 'KeyD'], (s) => {
+      expect(s.mode).toBe('Hover');
+      expect(s.position.z).toBeGreaterThanOrEqual(TOWER.depth / 2 + SUIT_RADIUS - 0.001);
+    });
+    expect(end.position.x).toBeGreaterThan(7);
+    expect(end.position.z).toBeCloseTo(TOWER.depth / 2 + SUIT_RADIUS, 1);
+  });
+
+  it.each(['Hover', 'Flight'] as const)('auto-lands a slow descent from %s without C', (mode) => {
+    const start = onRoof();
+    start.mode = mode;
+    start.position.y += tuning.landing.startHeight;
+    start.velocity.y = -2;
+    const landing = step(start, keys([]));
+    expect(landing.mode).toBe('Landing');
+    expect(step(landing, keys(['Space'])).mode).toBe('Hover');
+    const end = run(landing, 5, []);
+    expect(end.mode).toBe('Grounded');
+    expect(altitudeOf(end)).toBeCloseTo(TOWER.height);
+  });
+
+  it('allows manual landing from stationary Hover only within reach', () => {
+    const start: SuitState = { ...onRoof(), mode: 'Hover' };
+    start.position.y += tuning.landing.startHeight + 1;
+    expect(step(start, keys(['KeyC'])).mode).toBe('Hover');
+    start.position.y -= 2;
+    expect(step(start, keys([])).mode).toBe('Hover');
+    expect(step(start, keys(['KeyC'])).mode).toBe('Landing');
+  });
+
+  it.each([20, 40])('checks the ray normal on a %i degree roof for both landing modes', async (angle) => {
+    const radians = angle * Math.PI / 180;
+    const rotation = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), radians);
+    const roof = { x: 0, z: 0, width: 40, height: 10, depth: 40, rotation };
+    const world = await createCollisionWorld(tuning, [roof]);
+    try {
+      const top = roof.height / 2 * (1 + 1 / Math.cos(radians));
+      const start = airborne('Hover');
+      start.position.set(0, top + 4, 0);
+      start.velocity.y = -1;
+      const expected = angle < tuning.landing.maxSlope ? 'Landing' : 'Hover';
+      expect(stepSuit(start, keys([]), tuning, world, TICK_DT).mode).toBe(expected);
+      start.velocity.y = 0;
+      let suit = stepSuit(start, keys(['KeyC']), tuning, world, TICK_DT);
+      expect(suit.mode).toBe(expected);
+      for (let i = 0; i < 3 * TICK_RATE; i++) {
+        suit = stepSuit(suit, keys(['KeyC']), tuning, world, TICK_DT);
+      }
+      expect(suit.mode).toBe(expected === 'Landing' ? 'Grounded' : 'Hover');
+    } finally {
+      world.free();
+    }
+  });
+
+  it('walks on the roof and enters Hover when walking off the edge', () => {
+    const start = onRoof();
+    const walked = run(start, 1, ['KeyW']);
+    expect(walked.mode).toBe('Grounded');
+    expect(walked.position.z).toBeCloseTo(-tuning.ground.walkSpeed, 1);
+    expect(altitudeOf(walked)).toBeCloseTo(TOWER.height);
+    const end = run(walked, 5, ['KeyW']);
+    expect(end.mode).toBe('Hover');
+    expect(end.position.z).toBeLessThan(-TOWER.depth / 2);
+  });
+
+  it('blocks grounded walking at a wall', () => {
+    const start = createSuitState(new Vector3(0, 0, TOWER.depth / 2 + 2));
+    const end = run(start, 2, ['KeyW']);
+    expect(end.mode).toBe('Grounded');
+    expect(end.position.z).toBeCloseTo(TOWER.depth / 2 + SUIT_RADIUS, 1);
   });
 });
 

@@ -75,8 +75,7 @@ const obstacles = BUILDINGS.map(({ x, z, width, depth, height }) => new Box3(
   new Vector3(x + width / 2, height, z + depth / 2),
 ));
 
-/** A ray against padded boxes slightly overestimates sphere clearance at corners.
- * The suit can still fly inside buildings until M4, so ignore an enclosing solid. */
+/** A ray against padded boxes slightly overestimates sphere clearance at corners. */
 export function clearDistance(origin: Vector3, offset: Vector3, radius: number): number {
   let distance = offset.length();
   if (distance === 0) return 0;
@@ -110,7 +109,9 @@ function desiredPose(suit: SuitState, view: Quaternion, tuning: Tuning, time: nu
   const { camera: c, speed } = tuning;
   const speedNow = suit.velocity.length();
   const zoom = smoothstep(speedNow, tuning.hover.maxSpeed, speed.boost);
-  const shake = c.shakeAmplitude * smoothstep(speedNow, (speed.fast + speed.boost) / 2, speed.boost);
+  const shake = suit.mode === 'Impact'
+    ? tuning.impact.shakeAmplitude * (1 - smoothstep(suit.modeTime, 0, tuning.impact.staggerTime))
+    : c.shakeAmplitude * smoothstep(speedNow, (speed.fast + speed.boost) / 2, speed.boost);
   const phase = 2 * Math.PI * time;
   const offset = new Vector3(
     shake * Math.sin(phase * c.shakeFrequencyX),

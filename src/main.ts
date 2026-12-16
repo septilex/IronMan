@@ -4,11 +4,12 @@ import { Input } from './core/input';
 import { createLoop, TICK_DT } from './core/loop';
 import { createTuningPanel, Readout } from './debug/panel';
 import { Reticle } from './debug/reticle';
+import { createCollisionWorld } from './flight/collision';
 import { bandOf, stepSuit } from './flight/controller';
 import { altitudeOf, createSuitState, type SuitState } from './flight/state';
 import { createSuitPlaceholder } from './flight/suitPlaceholder';
 import { PHYSICS_VERSION, tuning } from './flight/tuning';
-import { createTestWorld, surfaceBelow, TOWER } from './world/testWorld';
+import { createTestWorld, TOWER } from './world/testWorld';
 
 const SKY_COLOR = '#a9c4dc';
 
@@ -44,6 +45,7 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
   window.addEventListener('resize', resize);
   resize();
 
+  const collisions = await createCollisionWorld(tuning);
   const input = new Input(renderer.domElement);
   const readout = new Readout(readoutElement);
   const reticle = new Reticle(reticleElement);
@@ -57,7 +59,7 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
   const frame = createLoop({
     tick() {
       previousSuit = suit;
-      suit = stepSuit(suit, input.sample(), tuning, surfaceBelow, TICK_DT);
+      suit = stepSuit(suit, input.sample(), tuning, collisions, TICK_DT);
       rig.tick(suit, TICK_DT);
     },
     render(alpha, frameSeconds) {

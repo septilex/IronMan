@@ -20,8 +20,6 @@ const BOX_FOOTPRINT = { min: 25, max: 70 };
 /** Minimum clear gap between any two buildings, so there is always room to fly through. */
 const BOX_GAP = 25;
 const EDGE_MARGIN = 50;
-/** Feet this far below a roof still count as on it, to absorb rounding. */
-const SURFACE_TOLERANCE = 0.01;
 
 function overlaps(a: BoxSpec, b: BoxSpec, gap: number): boolean {
   return (
@@ -51,16 +49,6 @@ export function generateBoxes(seed = WORLD_SEED): BoxSpec[] {
 }
 
 export const BUILDINGS: readonly BoxSpec[] = [TOWER, ...generateBoxes()];
-
-/** Height of the highest roof at (x, z) that is at or below `feet`, or the ground (0). */
-export function surfaceBelow(x: number, z: number, feet: number): number {
-  let top = 0;
-  for (const box of BUILDINGS) {
-    const inside = Math.abs(x - box.x) <= box.width / 2 && Math.abs(z - box.z) <= box.depth / 2;
-    if (inside && box.height <= feet + SURFACE_TOLERANCE) top = Math.max(top, box.height);
-  }
-  return top;
-}
 
 /** A repeating 100 m tile: thin lines every 20 m, a thick one every 100 m. */
 function createGridTexture(): THREE.CanvasTexture {
