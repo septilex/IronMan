@@ -2,6 +2,11 @@ import { Quaternion, Vector3 } from 'three/webgpu';
 
 export type FlightMode = 'Grounded' | 'Takeoff' | 'Hover' | 'Flight' | 'Landing' | 'Impact';
 
+export type Manoeuvre =
+  | { kind: 'roll'; tick: number; direction: number; angle: number }
+  | { kind: 'reverse'; tick: number; travel: Quaternion; from: Quaternion; velocity: Vector3 }
+  | { kind: 'stop'; tick: number; from: Quaternion; velocity: Vector3; heading: Quaternion };
+
 /**
  * Everything the simulation knows about the suit. Treat as immutable: each tick makes a new one.
  * Body axes: +X right, +Y head, -Z nose.
@@ -23,6 +28,12 @@ export interface SuitState {
   aim: Vector3;
   /** The reticle rides on the nose: set by the arrow keys, cleared by mouse, Space or C. */
   aimOnNose: boolean;
+  manoeuvre: Manoeuvre | null;
+  rollTap: { direction: number; time: number } | null;
+  /** Keep a held flight brake from becoming reverse thrust on entry to Hover. */
+  brakeTime: number;
+  /** Age of the last Boost start, in simulation seconds. */
+  boost: { held: boolean; age: number } | null;
 }
 
 export const SUIT_HEIGHT = 2;
@@ -40,6 +51,10 @@ export function createSuitState(feet: Vector3): SuitState {
     bank: 0,
     aim: new Vector3(0, 0, -1),
     aimOnNose: false,
+    manoeuvre: null,
+    rollTap: null,
+    brakeTime: 0,
+    boost: null,
   };
 }
 

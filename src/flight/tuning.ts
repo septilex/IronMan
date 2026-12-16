@@ -1,5 +1,5 @@
 /** Bump whenever flight feel changes, and say why in CHANGELOG.md. */
-export const PHYSICS_VERSION = 4;
+export const PHYSICS_VERSION = 6;
 
 /**
  * Every feel constant lives here, grouped; the debug panel builds one folder per group.
@@ -61,15 +61,15 @@ export const tuning = {
     shakeAmplitude: 0.24,
   },
   speed: {
-    cruise: 40,
-    fast: 90,
-    boost: 180,
+    cruise: 70,
+    fast: 160,
+    boost: 320,
   },
   /** m/s² while speeding up towards each band. */
   accel: {
-    cruise: 25,
-    fast: 45,
-    boost: 65,
+    cruise: 43.75,
+    fast: 80,
+    boost: 320 / (180 / 65),
   },
   slowing: {
     /** S held, m/s². */
@@ -109,6 +109,35 @@ export const tuning = {
     bankResponse: 5,
     /** Roll rate back to upright per degree of tilt, when not rolling or pitching. */
     levelGain: 2,
+  },
+  manoeuvres: {
+    doubleTapWindow: 0.25,
+    rollDuration: 0.6,
+    reversalDuration: 0.4,
+    /** Brief taps still use normal braking. Holding commits to the flare. */
+    stopHold: 0.15,
+    stopDuration: 0.9,
+    stopPitch: 35,
+    /** Fraction of the stop spent rising into the flare; the rest settles upright. */
+    stopFlarePeak: 0.45,
+  },
+  dive: {
+    /** Gravity fades in beyond this angle below the horizon. */
+    startAngle: 60,
+    gravity: 9.81,
+    /** Bound excess speed to this many seconds of gravitational acceleration. */
+    gainTime: 3,
+  },
+  boostEffects: {
+    fovKick: 7,
+    kickDuration: 0.35,
+    ringDuration: 0.45,
+    ringRadius: 5,
+    ringWidth: 0.045,
+    ringTrail: 4,
+    glowRadius: 0.24,
+    glowIntensity: 5,
+    haloScale: 6,
   },
   camera: {
     distance: 8,

@@ -287,10 +287,11 @@ describe('hover', () => {
 });
 
 describe('speed bands', () => {
-  it('reaches 170–180 m/s after 3 s of Boost from rest', () => {
-    const speed = speedOf(run(airborne('Flight'), 3, ['KeyB']));
-    expect(speed).toBeGreaterThanOrEqual(170);
-    expect(speed).toBeLessThanOrEqual(180.001);
+  it.each([
+    ['KeyW', 70, 1.6], ['ShiftLeft', 160, 2], ['KeyB', 320, 180 / 65],
+  ] as const)('retains the time from rest to the new %s target', (key, target, seconds) => {
+    expect(speedOf(run(airborne('Flight'), seconds / 2, [key]))).toBeCloseTo(target / 2, 0);
+    expect(speedOf(run(airborne('Flight'), seconds + 0.1, [key]))).toBeCloseTo(target);
   });
 
   it.each([
@@ -431,6 +432,6 @@ describe('steering', () => {
       const turnRate = steeringFrame(suit).angleTo(steeringFrame(step(suit, keys(held)))) / TICK_DT;
       return suit.velocity.angleTo(noseDirection(suit)) / turnRate;
     };
-    expect(slip(180, ['KeyB'])).toBeGreaterThan(slip(40, ['KeyW']) * 1.3);
+    expect(slip(tuning.speed.boost, ['KeyB'])).toBeGreaterThan(slip(tuning.speed.cruise, ['KeyW']) * 1.3);
   });
 });

@@ -118,7 +118,9 @@ function desiredPose(suit: SuitState, view: Quaternion, tuning: Tuning, time: nu
     c.height + shake * Math.sin(phase * c.shakeFrequencyY),
     lerp(c.distance, c.boostDistance, zoom),
   ).applyQuaternion(view);
-  return { view, offset, fov: lerp(c.fov, c.boostFov, zoom) };
+  const { fovKick, kickDuration } = tuning.boostEffects;
+  const kick = suit.boost ? fovKick * (1 - smoothstep(suit.boost.age, 0, kickDuration)) : 0;
+  return { view, offset, fov: lerp(c.fov, c.boostFov, zoom) + kick };
 }
 
 export class ChaseRig {

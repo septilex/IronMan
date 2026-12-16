@@ -4,10 +4,12 @@ import { Input } from './core/input';
 import { createLoop, TICK_DT } from './core/loop';
 import { createTuningPanel, Readout } from './debug/panel';
 import { Reticle } from './debug/reticle';
+import { BoostEffects } from './flight/boostEffects';
 import { createCollisionWorld } from './flight/collision';
 import { bandOf, stepSuit } from './flight/controller';
 import { altitudeOf, createSuitState, type SuitState } from './flight/state';
-import { createSuitPlaceholder } from './flight/suitPlaceholder';
+import { createSuit } from './suit/suit';
+import { createReflections, createSuitRenderer } from './suit/render';
 import { PHYSICS_VERSION, tuning } from './flight/tuning';
 import { createTestWorld, TOWER } from './world/testWorld';
 
@@ -32,10 +34,13 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
   scene.fog = new THREE.Fog(SKY_COLOR, 800, 3000);
   scene.add(createTestWorld());
 
-  const suitMesh = createSuitPlaceholder();
+  const reflections = createReflections(renderer);
+  const { root: suitMesh, stats: suitStats, rebuild, illuminate, animation } = createSuit(reflections.texture);
   scene.add(suitMesh);
+  const effects = new BoostEffects(scene, suitMesh, tuning);
 
   const camera = new THREE.PerspectiveCamera(tuning.camera.fov, 1, 0.3, 4000);
+  const draw = createSuitRenderer(renderer, scene, camera);
   const resize = (): void => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
@@ -49,7 +54,7 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
   const input = new Input(renderer.domElement);
   const readout = new Readout(readoutElement);
   const reticle = new Reticle(reticleElement);
-  createTuningPanel(tuning, PHYSICS_VERSION);
+  createTuningPanel(tuning, PHYSICS_VERSION, rebuild);
 
   let suit = createSuitState(new THREE.Vector3(TOWER.x, TOWER.height, TOWER.z));
   let previousSuit = suit;
@@ -59,16 +64,21 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
   const frame = createLoop({
     tick() {
       previousSuit = suit;
-      suit = stepSuit(suit, input.sample(), tuning, collisions, TICK_DT);
+      const controls = input.sample();
+      suit = stepSuit(suit, controls, tuning, collisions, TICK_DT);
+      animation.tick(suit, controls, TICK_DT);
       rig.tick(suit, TICK_DT);
     },
     render(alpha, frameSeconds) {
       suitMesh.position.lerpVectors(previousSuit.position, suit.position, alpha);
       suitMesh.quaternion.slerpQuaternions(previousSuit.orientation, suit.orientation, alpha);
+      animation.render(alpha);
+      effects.render(previousSuit, suit, alpha, animation.bootCentre);
       rig.render(suitMesh.position, alpha);
       aim.lerpVectors(previousSuit.aim, suit.aim, alpha).normalize();
       reticle.update(camera, aim, suit.mode === 'Flight');
-      renderer.render(scene, camera);
+      illuminate(suit);
+      draw();
       // After rendering: the renderer resets these counters at the start of every frame.
       const { drawCalls, triangles } = renderer.info.render;
       readout.update(
@@ -79,6 +89,8 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
           backend,
           drawCalls,
           triangles,
+          suitStats,
+          layers: animation.readout(),
         },
         frameSeconds,
       );
