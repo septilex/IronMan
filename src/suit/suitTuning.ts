@@ -99,7 +99,7 @@ export const suitTuning = {
       hips: 430, sink: 28, sinkSeconds: 0.06, standDrop: 12, frontAcross: 225, backAcross: 140,
       frontReach: 290, kneeOut: 26, backReach: 190, backHeight: 135, backPitch: 80, backKneeOut: 10,
       // The planted fist: across from the middle, ahead of the hips, wrist above the floor.
-      fistAcross: 215, fistReach: 340, fistHeight: 107, shoulderReach: 70,
+      fistAcross: 215, fistReach: 340, fistHeight: 117, shoulderReach: 70,
       flungElbow: 12, bow: 34, lookFrom: 0.32, lookTo: 0.72,
       backStep: 0.35, frontStep: 0.72, stepLift: 45, settle: 0.12,
     },
@@ -237,14 +237,17 @@ export const suitTuning = {
   armour: {
     relief: 1.2,
     // Forms over the one torso shape, mm: breastplate, shoulder blades, spine groove, buttocks.
-    breast: 6, blade: 9, spine: 7, glutes: 14, tuck: 16,
+    breast: 6, blade: 9, spine: 7, glutes: 3, tuck: 9,
+    // Where the thigh meets the hips, mm: depth of the cut, and how far the leg slips inside above it,
+    // and how far it draws in under the seat between the legs.
+    hipJoin: { seam: 2.5, slip: 15, hollow: 5 },
     brow: 1, eyeWidth: 1, eyeHeight: 1, reactorWidth: 94, reactorHeight: 76,
     reactorCentre: 1473, reactorRim: 3,
-    fingerLength: 1.12, fingerWidth: 0.9, fingerSpread: 1.6, jointInset: 0.72,
+    fingerLength: 1.18, fingerWidth: 1, fingerSpread: 1.45, jointInset: 0.9,
     // Joints as a share of the finger, bends in degrees, thumb lengths in mm.
     fist: { joints: [0.08,0.435,0.755], bends: [82,98,50], softness: 0.07,
       thumb: { base: -24, length: 102, move: [-18,38,84] } },
-    soleHeight: 12, toeHeight: 39, toeSquareness: 0.52,
+    soleHeight: 5, toeHeight: 58, toeSquareness: 0.52,
   },
   stance: { armSpread: 27.5, elbowBend: 16, wristInward: 20, toeOut: 10 },
   metals: {
@@ -262,7 +265,7 @@ export const suitTuning = {
     eye: '#B5FFFA', eyePower: 2.1, core: '#B5FFFA', corePower: 4.6,
     rim: '#3FE0DC', rimPower: 1.75, accent: '#4FEBE2', accentPower: 1.9,
     palm: '#DFF6FF', palmPower: 2.6, sole: '#FFF1D6', solePower: 3,
-    slitLength: 29, slitWidth: 12, border: 3, bezelHeight: 3, palmRadius: 15, soleRadius: 25,
+    slitLength: 37, slitWidth: 15, border: 3, bezelHeight: 3, palmRadius: 15, soleRadius: 25,
   },
   bloom: {
     enabled: true, strength: 0.32, radius: 0.32, threshold: 0.85,

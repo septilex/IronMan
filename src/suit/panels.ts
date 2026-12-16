@@ -1,6 +1,6 @@
 import { density, metals, project, tiles, type Metal, type Pair, type Tile } from './atlas';
 import { suitTuning } from './suitTuning';
-import { bellyFolds, lumbarFolds, ribEdge, type Curve } from './torsoShape';
+import { bellyFolds, capEdge, lumbarFolds, ribEdge, type Curve } from './torsoShape';
 
 /** Everything the finish is made of, one entry per pixel. */
 export interface Canvas {
@@ -11,6 +11,8 @@ export interface Canvas {
   /** Bright worn edges, and dark gaps, from 0 to 1. */
   trim: Float32Array;
   groove: Float32Array;
+  /** Deep shade where no light reaches, 0 to 255. */
+  shade: Uint8Array;
 }
 
 type Line = readonly (readonly [number, number])[];
@@ -48,7 +50,7 @@ function between(a: Line, b: Line, count: number): Line[] {
 const shifted = (line: Line, da: number, dy: number): Line => line.map(([a,y]) => [a+da,y+dy]);
 
 function brush(canvas: Canvas, tile: Tile, side = 1, origin = 0) {
-  const { size, paint, height, trim, groove } = canvas;
+  const { size, paint, height, trim, groove, shade: dusk } = canvas;
   const [px,py] = density(tile);
   const { seamWidth } = suitTuning.finish;
   // Panels that run on into the next part stop at the edge of the tile.
@@ -58,7 +60,7 @@ function brush(canvas: Canvas, tile: Tile, side = 1, origin = 0) {
   /** Visit every pixel within `reach` mm of a line with its distance, which side it is on, and
    * how far along it lies from 0 to 1. Features over the rear seam are drawn on both ends. */
   function trace(points: Line, closed: boolean, reach: number,
-                 visit: (index: number, distance: number, onLeft: boolean, along: number) => void) {
+                 visit: (index: number, distance: number, onLeft: boolean, along: number) => void, halved = false) {
     for (const turn of [-360,0,360]) {
       const placed = points.map(([a,y]) => [origin+side*a+turn,y] as const);
       if (!placed.some(([a]) => abs(a) < 200)) continue;
@@ -96,6 +98,8 @@ function brush(canvas: Canvas, tile: Tile, side = 1, origin = 0) {
       }
       for (let n=0;n<near.length;n++) {
         if (near[n] === Infinity) continue;
+        // A line that crosses the centre line is drawn by each half of the body up to the middle.
+        if (halved && side*(((n%w+x0-left)/(right+1-left)-0.5)*400-origin-turn) < 0) continue;
         visit((floor(n/w)+y0)*size+n%w+x0,near[n]!,lean[n]!*side > 0,where[n]!);
       }
     }
@@ -135,16 +139,15 @@ function brush(canvas: Canvas, tile: Tile, side = 1, origin = 0) {
    * (or right), like overlapping sheets. The raised edge is worn bright. */
   function step(points: Line, rise = 2.5, fall = 14, { right: flip = false, shine = 0.8 } = {}) {
     const joined = points[0]![0] === 0, soft = 0.7/min(px,py), edge = min(2.2,0.6+rise*0.35);
-    trace(points,false,fall,(i,d,onLeft,t) => {
-      // A line that starts on the centre line runs straight on into its mirror image.
-      if (joined && t === 0) return;
+    const path = joined ? [[-points[1]![0],points[1]![1]] as const,...points] : points;
+    trace(path,false,fall,(i,d,onLeft,t) => {
       const fade = (joined ? 1 : unit(t/0.07))*unit((1-t)/0.07), out = onLeft !== flip ? d : -d;
       // A rounded lip on the high side drops over a few mm into a valley on the low side.
       const turn = unit(out/edge*0.5+0.5), over = turn*turn*(3-2*turn);
       const high = (1-d/fall)**1.4, low = -0.5*max(0,1-d/(fall*0.7))**2;
       height[i]! += rise*fade*(high*over+low*(1-over));
-      if (out > 0) trim[i] = max(trim[i]!,unit((1.5*seamWidth-abs(d-edge))/soft+0.5)*shine*0.35*fade);
-    });
+      if (out > 0) trim[i] = max(trim[i]!,unit((1.5*seamWidth-abs(d-edge))/soft+0.5)*shine*0.28*fade);
+    },joined);
   }
 
   /** A closed plate, raised (or sunk) behind a bevel, with a fine cut around it. */
@@ -158,16 +161,25 @@ function brush(canvas: Canvas, tile: Tile, side = 1, origin = 0) {
     for (const [i,t] of full) height[i]! += rise*t*t*(3-2*t);
     if (cut) line(points,cut,true);
   }
-  return { line, step, plate };
+  /** Darkness that gathers along a line and fades over `reach` mm. */
+  function shade(points: Line, reach: number, strength = 0.7) {
+    trace(points,false,reach,(i,d,_,t) => {
+      const fade = unit(t/0.15)*unit((1-t)/0.15);
+      dusk[i] = max(dusk[i]!,255*strength*fade*(1-d/reach)**1.5);
+    });
+  }
+  return { line, step, plate, shade };
 }
 
 export function paintPanels(canvas: Canvas) {
   for (const s of [-1,1]) {
     paintFront(canvas,s);
     paintBack(canvas,s);
+    paintHead(canvas,s);
   }
   paintArm(canvas);
   paintLeg(canvas);
+  paintFoot(canvas);
 }
 
 function paintFront(canvas: Canvas, s: number) {
@@ -223,20 +235,22 @@ function paintBack(canvas: Canvas, s: number) {
   const chest = brush(canvas,'chest',-s,180), belly = brush(canvas,'spine',-s,180), hips = brush(canvas,'hips',-s,180);
   // Nested folds hang from the neck on either side of the spine.
   for (const fold of [
-    [[0,1567],[3,1571],[10,1588]],
-    [[0,1482],[3,1488],[7,1538],[14,1556]],
-    [[0,1453],[4,1460],[9,1510],[16,1545]],
-    [[0,1425],[4,1430],[8,1448],[13,1500],[20,1532]],
-  ] as Curve[]) chest.step(fold,2.2,12,{shine:0.5});
-  chest.plate([[17,1598],[40,1624],[53,1588],[44,1557],[27,1537],[17,1562]],2.5,4,'gold');
-  chest.line([[17,1530],[13,1480],[12,1426],[24,1366]],1.2);
-  chest.step([[0,1286],[5,1292],[12,1334],[17,1392]],2,14,{right:true,shine:0.35});
+    [[0,1567],[3,1570],[10,1604],[30,1628],[43,1641]],
+    [[0,1485],[3,1488],[6,1552],[15,1586],[29,1601]],
+    [[0,1448],[4,1456],[10,1512],[22,1566]],
+    [[0,1412],[3,1417],[7,1450],[20,1540]],
+  ] as Curve[]) chest.step(fold,3,14,{shine:0.5});
+  chest.plate([[16,1564],[18,1590],[36,1630],[48,1642],[51,1591],[38,1555],[22,1544]],2.5,4,'gold');
+  // Plate over the slope from neck to shoulder, then folds where the shoulder meets the back.
+  chest.step([[50,1650],[53,1612],[56,1594],[70,1604],[90,1612]],2.4,12,{shine:0.5});
+  for (const d of [0,5,10]) chest.step([[88+d,1606-d],[60+d,1592-d],[43+d,1560-d/2],[47+d,1532],[60+d,1497]],2.2,7,{right:true,shine:0.5});
+  chest.step([[0,1288],[4,1297],[8,1340],[11,1400],[12,1450]],2,18,{right:true,shine:0.4});
   // Three cuts follow the outside of the shoulder blade down to the light under the arm.
-  const blade: Line = [[43,1549],[60,1494],[60,1452],[52,1426],[53,1408],[62,1390]];
+  const blade: Line = [[40,1543],[57,1495],[58,1466],[52,1437],[50,1422],[55,1402],[69,1372]];
   for (const cut of between(blade,shifted(blade,5,3),3)) chest.step(cut,1.2,4,{shine:0.6});
-  chest.line([[17,1528],[15,1478],[16,1432],[19,1390],[25,1370]],1.1);
+  chest.step([[25,1538],[14,1510],[11,1464],[12,1427],[18,1379],[26,1354]],2.6,9,{shine:0.5});
   // Flat, angular shoulder blades.
-  chest.plate([[34,1531],[42,1543],[57,1487],[56,1456],[48,1420],[26,1379],[21,1392],[19,1436],[22,1480],[27,1517]],7,10);
+  chest.plate([[26,1521],[37,1538],[55,1481],[52,1453],[46,1420],[26,1373],[20,1389],[18,1426],[21,1470]],7,9);
   // Sunken vents under the blades, with two dark slots in each.
   chest.plate([[25,1366],[42,1391],[47,1394],[46,1352],[37,1306],[25,1262],[20,1290]],-4,4);
   chest.plate([[37,1384],[41,1388],[35,1312],[31,1300]],-5,3,'gap',0);
@@ -250,31 +264,46 @@ function paintBack(canvas: Canvas, s: number) {
   belly.step([[60,1238],[72,1206],[86,1162],[100,1130]],2.6,10,{shine:0.5});
   belly.line([[70,1262],[84,1214],[98,1166]],1);
 
-  // A gold wing carries the hip light and frames the buttock.
-  const wing: Line = [[40,1150],[57,1157],[90,1100],[71,1044],[50,1033],[42,997],[54,958],[44,950],[34,1002],
-    [38,1042],[56,1090],[54,1104],[32,1110]];
-  belly.plate(wing,1.5,3,'gold');
-  hips.plate(wing,1.5,3,'gold');
-  hips.step([[30,1112],[54,1105],[57,1092],[38,1042],[34,1002],[44,954],[32,920]],3,12,{right:true});
-  hips.line([[0,958],[7,1030],[14,1060]],0.8);
-  hips.step([[92,1100],[104,1066],[118,1020]],2.4,10,{shine:0.5});
+  // A gold wing carries the hip light and frames the smooth plate over the buttocks.
+  const wing: Line = [[38,1152],[60,1157],[75,1141],[91,1090],[75,1048],[49,1028],[40,999],[54,956],[46,952],[35,1005],
+    [58,1094],[54,1104],[34,1107]];
+  belly.plate(wing,2,3,'gold');
+  hips.plate(wing,2,3,'gold');
+  hips.step([[18,1076],[34,1107],[54,1104],[58,1094],[35,1005],[46,957],[49,940]],4,16,{right:true});
+  // Only a cut parts the seat and the hip plate from the thigh.
+  hips.line([[0,910],[18,915],[30,925],[40,946],[48,960],[77,906]],1.5);
+  // The tailbone ends in a chevron, pressed softly into the plate.
+  hips.step([[0,1038],[10,1038],[18,1072],[23,1104]],3,12,{right:true,shine:0.5});
+  hips.step([[0,980],[6,982],[18,1064]],1.4,26,{right:true,shine:0.15});
+  // The outer hip plate has one long crease running down to its tip.
+  hips.step([[66,944],[88,1012],[104,1048]],1.6,30,{shine:0.2});
+  for (const d of [0,13,26]) hips.step([[86,1112-d],[98,1088-d],[112,1052-d],[124,1020-d]],2.6,9,{shine:0.5});
+}
+
+function paintHead(canvas: Canvas, s: number) {
+  const back = brush(canvas,'head',-s,180);
+  back.step([[0,1810],[18,1807],[38,1797],[66,1800]],3,12,{right:true,shine:0.5});
+  back.step([[0,1850],[28,1845],[58,1830],[82,1814],[104,1800]],2,8,{right:true,shine:0.45});
+  back.step([[0,1859],[28,1854],[58,1840],[86,1824]],1.6,8,{shine:0.45});
+  back.step([[66,1799],[70,1769],[60,1738]],2.4,10,{shine:0.45});
 }
 
 function paintArm(canvas: Canvas) {
   const cap = brush(canvas,'Shoulder'), arm = brush(canvas,'UpperArm'), fore = brush(canvas,'Forearm');
-  // Two bands ride above the lower edge of the shoulder. Contours wrap over from the chest.
-  const rim: Line = [[-70,-30],[-36,-44],[0,-50],[30,-68],[72,-104],[100,-104],[140,-72],[165,-44],[205,-32],[240,-20]];
-  cap.step(rim,2.6,9,{right:true});
-  cap.step(shifted(rim,0,-13),2,8,{right:true,shine:0.55});
+  // Three bands follow the lower edge of the shoulder. Contours wrap over from the chest.
+  for (const [d,rise] of [[13,3],[32,3.4]] as const) cap.step(shifted(capEdge,0,d),rise,11,{right:true,shine:0.6});
   for (const d of [0,9,18]) cap.step([[-62+d,-30],[-52+d,10],[-28+d,50],[30+d,74-d/3]],1.6,6,{shine:0.45});
   cap.line([[-30,20],[-8,26],[2,0],[-4,-36]],1.2);
 
-  const clasp: Line = [[56,-116],[82,-104],[104,-160],[100,-214],[84,-250],[64,-246],[56,-190]];
+  const clasp: Line = [[56,-130],[82,-124],[104,-176],[100,-230],[84,-264],[64,-260],[56,-204]];
   arm.plate(clasp,1,3,'gold');
   arm.line([[-64,-92],[-20,-68],[22,-78],[52,-176],[54,-262],[28,-322]],1.2);
   arm.step([[108,-104],[118,-160],[112,-216],[92,-262]],1.8,8,{shine:0.55});
-  arm.plate([[122,-84],[160,-76],[206,-96],[214,-160],[182,-204],[140,-198],[124,-150]],1.6,5);
-  for (const y of [0,-9]) arm.step([[116,-206+y],[140,-212+y],[170,-200+y],[206,-216+y],[232,-250+y]],1.6,6,{shine:0.5});
+  // Two plates over the back of the arm, with folds stepping down between them to the elbow.
+  arm.plate([[206,-122],[185,-118],[160,-144],[151,-162],[171,-210],[187,-196],[208,-178]],2.4,5);
+  arm.plate([[190,-214],[173,-224],[152,-262],[136,-320],[175,-304],[202,-306],[216,-258]],4.5,7);
+  for (const d of [0,6]) arm.step([[206+d,-186],[187,-198-d],[170-d,-217-d],[150-d,-262],[130-d,-326]],2.2,7,{shine:0.5});
+  for (const d of [0,8]) arm.step([[141-d,-150],[133-d,-167],[112-d,-229],[90-d,-304]],1.8,8,{shine:0.45});
   arm.line([[232,-110],[242,-190],[236,-290]],1.1);
 
   // Long folds run from the elbow to the wrist on the outside, with gold down the inside edge.
@@ -299,11 +328,20 @@ function paintLeg(canvas: Canvas) {
   thigh.step([[-10,966],[-13,912],[-5,826],[12,756],[34,716]],1.8,10,{shine:0.45});
   thigh.step([[33,726],[38,690],[30,640],[8,612],[-20,604]],1.8,10,{shine:0.45});
   thigh.step([[122,966],[100,800],[94,690],[106,630],[112,560]],2,9,{shine:0.5});
-  // A gold stripe wraps from under the buttock, round the outside and down towards the knee.
-  thigh.plate([[164,962],[136,953],[109,888],[84,794],[74,690],[79,690],[91,790],[116,876],[140,935],[164,945]],1,3,'gold');
-  thigh.line([[166,930],[164,832],[160,680]],1.1);
-  const arch: Line = [[184,610],[180,650],[163,670],[147,648],[118,602],[84,548]];
-  for (const fold of between(arch,shifted(arch,-7,-5),3)) thigh.step(fold,1.8,6,{right:true,shine:0.6});
+  // A gold stripe follows the edge of the hip plate, round the outside and down to the knee.
+  thigh.plate([[150,966],[129,962],[104,905],[82,820],[76,738],[79,668],[84,668],[84,741],[90,806],[111,889],[138,941]],2,3,'gold');
+  thigh.step([[90,945],[84,900],[69,828],[66,778],[70,719],[79,660]],2.2,10,{shine:0.5});
+  // Muscle runs from the corner of the buttock down the back of the leg.
+  thigh.step([[136,936],[152,880],[163,836],[164,760],[162,680]],3.5,18,{shine:0.45});
+  thigh.step([[143,948],[168,880],[182,800],[184,740]],3.5,16,{shine:0.4});
+  // Two deep folds hang between the legs, under the buttocks.
+  thigh.step([[176,935],[198,900],[214,853],[230,826],[266,808]],5,20,{shine:0.5});
+  thigh.step([[180,915],[200,842],[219,783],[240,762],[268,750]],5,20,{shine:0.5});
+  // The hollow under the seat, between the legs.
+  thigh.shade([[160,935],[185,912],[215,895],[245,885],[280,885],[310,900]],70,0.75);
+  // Doubled rim round the arch behind the knee.
+  const arch: Line = [[96,516],[117,545],[131,608],[145,656],[160,669],[177,648],[196,608],[222,558],[245,528]];
+  for (const d of [9,21]) thigh.step(arch.map(([x,y]) => [160+(x-160)*(1+d/90),y+d*0.8] as const),2.6,9,{right:true,shine:0.6});
   for (const d of [0,12,24]) thigh.step([[-60-d,700],[-52-d,800],[-70-d,900],[-110,960]],1.8,10,{shine:0.35});
 
   // Four folds gather under the kneecap and sweep up the outside.
@@ -312,12 +350,34 @@ function paintLeg(canvas: Canvas) {
       3,12,{right:true,shine:0.7});
   }
   shin.line([[-10,380],[4,300],[2,180]],0.9);
-  // Calf: plates meeting in a V behind the knee, then a silver arch round a smooth pad.
-  shin.step([[148,590],[180,520],[212,590]],1.8,9,{shine:0.5});
-  shin.step([[128,560],[150,500],[180,462],[210,500],[232,560]],1.8,9,{shine:0.5});
-  shin.plate([[136,214],[140,290],[150,372],[180,406],[210,372],[220,290],[224,214],[210,158],[150,158]],1.6,4,'grey');
-  shin.plate([[154,352],[180,386],[206,352],[180,362]],-4,4,'gap',0);
-  shin.plate([[152,236],[154,330],[180,348],[206,330],[208,236],[198,160],[162,160]],1.8,4,'red');
-  shin.step([[60,158],[84,190],[110,250],[126,300]],1.8,8,{shine:0.6});
-  shin.step([[76,154],[98,184],[122,236],[134,280]],1.8,8,{shine:0.6});
+  // Calf: a cap that rises into the knee, a pointed plate below it, and a seam down the middle.
+  for (const d of [0,13]) {
+    shin.step([[236,500-d],[209,546-d],[186,560-d],[153,534-d],[128,490-d],[110,480-d],[84,424-d]],3,11,{shine:0.6});
+  }
+  shin.plate([[208,528],[188,540],[166,532],[152,516],[174,492],[191,468],[202,492]],2.4,5);
+  shin.line([[190,466],[184,440],[183,404]],0.9);
+  // A silver arch over a deep tray, with a plate and a long smooth pad stepping down inside it.
+  shin.plate([[232,250],[228,330],[217,380],[202,399],[176,399],[161,380],[147,328],[138,250],[146,170],[164,146],[206,146],[226,176]],3,4,'grey');
+  shin.plate([[226,250],[222,326],[211,372],[199,387],[179,387],[167,372],[153,322],[145,250],[151,176],[167,152],[203,152],[220,180]],-6,5,'red',0);
+  shin.plate([[211,354],[206,370],[197,381],[181,381],[171,369],[166,350],[188,367]],-4,4,'gap',0);
+  shin.plate([[224,290],[218,332],[203,357],[176,356],[160,328],[151,288],[188,310]],4,4,'red',0);
+  shin.plate([[224,210],[220,286],[204,320],[175,318],[155,280],[147,210],[153,175],[169,154],[203,154],[218,177]],8,6,'red');
+  // Folds sweep from the shin round to the ankle bone.
+  shin.step([[143,262],[145,200],[141,150]],2.4,10,{shine:0.5});
+  for (const d of [0,11,22]) shin.step([[132-d,232-d],[112-d,166-d/2],[90-d,124]],2.4,8,{shine:0.55});
+}
+
+function paintFoot(canvas: Canvas) {
+  const foot = brush(canvas,'Foot');
+  for (const s of [-1,1]) {
+    const line = (points: Line, rise: number, fall: number, right = false) =>
+      foot.step(points.map(([a,y]) => [s*a,y] as const),rise,fall,{right: s > 0 ? right : !right,shine:0.2});
+    // Folds sweep from the ankle over the instep to the toes.
+    for (const d of [0,10,20]) line([[128,158-d],[108,146-d],[88,118-d],[68,98-d],[44,88-d],[20,84-d]],2.4,9);
+    // The ankle plate drops in front of the heel, notches over the arch and runs on to the toe.
+    for (const d of [0,8]) line([[138-d/2,156],[140-d/2,100],[128-d/2,72-d/2],[114,52-d/2],[103,56-d],[93,76-d],[81,72-d],[68,46-d],[44,38-d],[16,42-d]],3,9);
+    // A second set cups the ball of the heel.
+    for (const d of [0,9]) line([[180,112-d],[168,104-d],[154,72-d],[137,46-d],[118,30-d],[104,12]],3,9,true);
+  }
+  foot.line([[-26,78],[0,74],[26,78]],1);
 }

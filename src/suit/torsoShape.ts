@@ -1,5 +1,6 @@
 import { MathUtils } from 'three/webgpu';
 import type { Surface } from './sculpt';
+import { suitTuning } from './suitTuning';
 
 const { smoothstep, lerp, clamp } = MathUtils;
 export type Curve = readonly (readonly [number, number])[];
@@ -7,11 +8,11 @@ export type Curve = readonly (readonly [number, number])[];
 /** Height, half width, and depth in front of and behind the spine, all in mm. Chest, belly and
  * hips are cut from this one body, so no part can swell or pinch against its neighbours. */
 const body = [
-  [890,118,70,86],[930,156,98,116],[960,174,113,134],[1000,184,118,141],[1040,178,119,132],
-  [1080,168,120,109],[1120,162,121,98],[1160,158,122,95],[1200,161,125,99],[1240,169,130,107],
+  [890,197,70,109],[930,197,98,115],[960,194,113,119],[1000,189,118,118],[1040,180,119,113],
+  [1080,168,120,105],[1120,162,121,98],[1160,158,122,95],[1200,161,125,99],[1240,169,130,107],
   [1280,181,138,117],[1320,193,147,127],[1360,201,154,135],[1400,207,159,141],[1440,210,160,145],
-  [1480,210,156,146],[1520,205,145,143],[1550,196,128,137],[1575,186,106,128],[1600,162,84,114],
-  [1620,122,72,98],[1640,78,62,84],
+  [1480,210,156,146],[1520,205,145,143],[1550,200,128,137],[1575,192,106,128],[1600,172,84,116],
+  [1620,130,72,102],[1640,86,64,84],[1656,68,62,72],
 ] as const;
 
 /** Smooth curve through the rows above. Straight runs between them would show as creases. */
@@ -42,6 +43,17 @@ export const torsoAt: Surface = (angle,y,lift) => {
   const depth = z > 0 ? measure(y,2) : measure(y,3);
   return [x*(measure(y,1)+lift),y,Math.sign(z)*Math.abs(z)**0.8*depth+z*lift,angle];
 };
+
+/** The hips with one broad, almost flat plate across both buttocks. Pelvis and thighs share it. */
+export const seatAt: Surface = (angle,y,lift) => {
+  const back = 180-aside(angle);
+  return torsoAt(angle,y,lift+suitTuning.armour.glutes*Math.exp(-((back/52)**4)-(((y-985)/64)**2)));
+};
+
+/** Lower edge of the hips. It climbs from the groin to the hip bone. Behind that the hip plate
+ * reaches down over the outside of the thigh, then steps up to the corner of the buttock. */
+export const hipEdge: Curve = [[0,888],[10,892],[20,914],[30,946],[42,983],[56,1012],[70,1034],[82,1038],[91,985],
+  [97,928],[103,904],[132,958],[140,944],[150,923],[162,913],[180,908]];
 
 /** Lower edge of the rib cage, and of the belly over the hips, by degrees from straight ahead. */
 export const ribEdge: Curve = [[0,1337],[14,1335],[24,1309],[42,1302],[72,1287],[90,1280],[104,1262],
@@ -80,3 +92,7 @@ export function foldRelief(folds: readonly Curve[], x: number, y: number) {
   }
   return lift;
 }
+
+/** Lower edge of the shoulder: degrees from straight ahead, going round the outside of the arm. */
+export const capEdge: Curve = [[-90,12],[-50,-22],[-20,-50],[0,-66],[30,-90],[55,-122],[80,-150],[100,-154],
+  [120,-146],[142,-126],[161,-104],[180,-82],[200,-58],[220,-34],[245,-6],[270,12]];

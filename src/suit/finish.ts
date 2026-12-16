@@ -71,7 +71,8 @@ function maps() {
   const count = size*size, stride = size;
   const paint = new Uint8Array(count);
   const height = new Float32Array(count), trim = new Float32Array(count), groove = new Float32Array(count);
-  paintPanels({ size, paint, height, trim, groove });
+  const shade = new Uint8Array(count);
+  paintPanels({ size, paint, height, trim, groove, shade });
   const colour = new Uint8Array(count*4), finish = new Uint8Array(count*4), normal = new Uint8Array(count*4);
   // Most of the suit is plain metal, so lay that down whole and then touch only what differs.
   const colours = new Uint32Array(colour.buffer), finishes = new Uint32Array(finish.buffer);
@@ -101,7 +102,7 @@ function maps() {
   }
   // Dirt and shadow gather in the valleys between plates, and their edges catch the light.
   const { shadow, shadowFine, wear } = suitTuning.finish;
-  const worked = (Object.keys(tiles) as Tile[]).filter(tile => tile !== 'head' && tile !== 'Foot');
+  const worked = Object.keys(tiles) as Tile[];
   for (const tile of worked) {
     const [x0,y0,w,h] = tiles[tile];
     const fine = smooth(height,tile,5), broad = smooth(height,tile,20);
@@ -115,6 +116,13 @@ function maps() {
       finish[j]! *= 1-dark;
       finish[j+1] = finish[j+1]!+(gap.metal[1]-finish[j+1]!)*dark*0.6;
     }
+  }
+  for (let i=0; i<count; i++) {
+    const s = shade[i]!/255, j = i*4;
+    if (!s) continue;
+    for (let k=0;k<3;k++) colour[j+k]! *= 1-s;
+    finish[j]! *= 1-s;
+    finish[j+1]! += (gap.metal[1]-finish[j+1]!)*s;
   }
   // Slope of the metal in mm per mm, so a step looks equally deep on every part.
   for (const tile of worked) {

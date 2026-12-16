@@ -1,6 +1,7 @@
 import { MathUtils } from 'three/webgpu';
 import { Sculpt, strip, type Surface } from './sculpt';
 import { suitTuning } from './suitTuning';
+import { along, aside, type Curve } from './torsoShape';
 
 const { smoothstep, lerp, clamp } = MathUtils;
 /** A straight 0..1 slope between two points, for creased rather than flowing edges. */
@@ -8,12 +9,20 @@ const ramp = (x: number, from: number, to: number) => clamp((x-from)/(to-from),0
 
 export function helmet(mesh: Sculpt) {
   const { brow, eyeHeight, eyeWidth } = suitTuning.armour;
-  const shell = mesh.loft([
+  const shell = Sculpt.through([
+    [1640,42,40,52],
     [1660,42,40,52],[1664,54,60,35],[1678,64,79,15],[1697,71,89,6],
     [1725,77,95,1],[1751,81,101],[1770,81,102],[1787,82,102],
     [1810,82,101],[1835,80,97],[1853,76,90],[1868,68,80],
     [1880,57,66],[1890,42,48],[1897,24,27],[1900,0,0],
-  ], 64, 'shell', 0.77);
+  ],0.77);
+  // The lower edge rises behind the jaw to an arch cut out over the back of the neck.
+  const rim: Curve = [[0,1660],[70,1662],[90,1684],[104,1700],[118,1721],[140,1731],[155,1741],[166,1757],[180,1762]];
+  mesh.skin(shell,60,28,a=>along(rim,aside(a)),()=>1900,'shell',5);
+  mesh.grid(48,1,(u,v)=>{
+    const a = u*360, [x,y,z] = shell(a,along(rim,aside(a)),-5);
+    return v ? [0,1790,0,a] : [x,y,z,a];
+  },'joint',true,true,true);
 
   // The faceplate dips in a deep V with a flat bottom, its straight sides rising to the temples.
   const forehead = (t: number) => 1833 + 39*ramp(Math.abs(t),0.13,0.66) - 7*smoothstep(Math.abs(t),0.78,1);
@@ -80,5 +89,4 @@ export function helmet(mesh: Sculpt) {
     strip(mesh,shell,s,[[71,78,1743],[81,90,1757],[89,99,1780],[94,104,1804],[98,107,1826],[102,108,1840]],4,'shell');
     inset(shell,[[62,1689],[71,1737],[84,1750],[104,1770],[128,1764],[130,1730],[99,1692]],4.5,'shell',0);
   }
-  mesh.band(shell,180,78,t=>[1737-21*t*t,1818-11*t*t],6,'shell',36);
 }

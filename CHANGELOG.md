@@ -18,6 +18,12 @@ The torso was then rebuilt as one continuous body measured from the references, 
 longer swells over a pinched waist: stepped belly and lower back folds, angular shoulder blades,
 rounder buttocks, legs that run up into the hips, and a wider cheek, lip and jaw. Shoulder plates
 now ride up with the arms. Panel lines are cut from a sharper map with shaded valleys.
+The back was then traced again, head to heel, from the full-size back reference: helmet edge arched over a
+ringed neck, shoulders that taper to a point, one smooth seat plate with hip plates running down the thighs,
+arches behind the knees, a calf arch with its pad, and ball-shaped heels. The seat and hip plates now run
+level into the thighs with only a cut between them, the seat is nearly flat from the side, and the feet are about half as thick again at the toe.
+The hands were rebuilt too: thicker fingers with fuller joints, a deeper palm and thumb base, and one smooth
+guard from the wrist over the back of the hand in place of the loose cuff.
 
 ## 7 (Running and landing)
 Ground and landing only; flying is unchanged. He moves like 300 kg of armour: a slow 1.8 m/s
