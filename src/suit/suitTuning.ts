@@ -31,6 +31,11 @@ const poses = {
     reach: 2, swing: 48, elbow: 10, thigh: 82.5, stride: 36.5, knee: 110, sideBend: -15, ankle: 1 }),
   Impact: pose({ lean: -23, fold: 12, lookUp: -17, spread: 69, sideReach: 24, reach: -8,
     swing: 39, elbow: 38, wrist: -19, thigh: 31, stride: 29, knee: 46, sideBend: 18, close: -6 }),
+  Crouch: pose({ fold: 38, lookUp: 30, drop: 234, spread: 26, reach: 12, elbow: 48,
+    wrist: 12, thigh: 58, knee: 77, ankle: 19, toeOut: 8 }),
+  // Balled up for the roll. In flight a spring carries him into and out of it.
+  'u-turn': pose({ lean: 84, fold: 27, lookUp: 4, spread: 17, reach: 42, elbow: 98, palmTurn: 30, wrist: 14,
+    thigh: 78, knee: 104, ankle: -14, close: 2, sideLean: 9 }),
 };
 export type PoseName = keyof typeof poses;
 
@@ -195,14 +200,20 @@ export const suitTuning = {
     levelResponse: 4, loopPitchRate: 45, bank: 10, loopBank: 28,
     impactShake: 0.24, landingShake: 0.13, landingShakeTime: 0.45, stepDip: 0.035, shakeAmplitude: 0.035, shakeFrequencyX: 11, shakeFrequencyY: 14,
     fovKick: 7, kickDuration: 0.35,
-    // Arrow keys: degrees per second, how far over and under him, and how fast R swings back.
+    // Degrees the view swings out in a turn, and a softer spring while he whips round in a U-turn.
+    turnSwing: 25, uTurnFrequency: 2.4,
+    // Arrow keys: degrees per second, how far over and under him, and the way back after letting go.
     // `level` is how far round the view stops tilting with him and centres on him instead.
-    orbit: { turnSpeed: 120, tiltSpeed: 70, highest: 70, lowest: 60, returnResponse: 5, level: 35 },
+    orbit: { turnSpeed: 120, tiltSpeed: 70, highest: 60, lowest: 20, returnDelay: 0.4, returnSeconds: 0.8, level: 35 },
   },
   animation: {
     enabled: true, forcePose: 'Auto' as 'Auto' | 'moving backward' | 'moving right' | 'moving left' | PoseName,
     slowMotion: false, thrustArrows: false,
     blendSeconds: 0.28, slowScale: 0.25, movingSpeed: 0.1,
+    // The tuck of a U-turn, how far through the turn he opens out, and how far his head leads it.
+    tuck: { lagSeconds: 0.17, damping: 0.62, open: 0.68, lookInto: 28 },
+    // Sit back over the feet in a crouch, mm.
+    crouchBack: 215,
     // Hit the ground fast, hold, then take longer to stand.
     contactBlend: 0.125, softHold: 0.17, hardHold: 0.85, riseBlend: 0.7, landingFlare: 1.6,
     neckShare: 0.46, spineShare: 0.5, shoulderShare: 0.95,

@@ -1,6 +1,7 @@
 import { MathUtils, Object3D, Quaternion, Vector3 } from 'three/webgpu';
 import type { InputState } from '../core/input';
-import { bandOf, recovering } from '../flight/controller';
+import { TICK_DT } from '../core/loop';
+import { bandOf, recovering, shiftHeld } from '../flight/controller';
 import { SUIT_HEIGHT, type SuitState } from '../flight/state';
 import { tuning } from '../flight/tuning';
 import { suitTuning, type Pose, type PoseName } from './suitTuning';
@@ -8,7 +9,7 @@ import { ThrustArrows } from './thrustArrows';
 import { BendPlane, JointLimits, setJoint } from './jointLimits';
 import { StaticHover } from './staticHover';
 import { MovingBackward } from './movingBackward';
-import { HoverDrive } from './hoverDrive';
+import { HoverDrive, spring } from './hoverDrive';
 import { Gait, uprightLevel } from './gait';
 import { Touchdown } from './touchdown';
 import { MovingSideways, sidewaysLevel } from './movingSideways';
@@ -68,7 +69,7 @@ class PoseBlend {
   }
 }
 
-function selectPose(state: SuitState): PoseName {
+function selectPose(state: SuitState, input: InputState): PoseName {
   switch (state.mode) {
     case 'Grounded':
       if (recovering(state,tuning) && state.modeTime < settings.hardHold) return 'HardLanding';
@@ -76,9 +77,11 @@ function selectPose(state: SuitState): PoseName {
         return state.velocity.length() > (tuning.ground.walkSpeed+tuning.ground.runSpeed)/2 ? 'Run' : 'Walk';
       }
       return state.touchdown && state.touchdown.speed < tuning.landing.hardSpeed &&
-        state.modeTime < settings.softHold ? 'SoftLanding' : 'Idle';
+        state.modeTime < settings.softHold ? 'SoftLanding' : shiftHeld(input) ? 'Crouch' : 'Idle';
     case 'Flight': {
       if (state.brakeTime > 0 || state.manoeuvre?.kind === 'stop') return 'Braking';
+      // The tuck is added on top, whatever speed he slows to on the way round.
+      if (state.manoeuvre?.kind === 'u-turn') return 'Fast';
       const band = bandOf(state.velocity.length(),tuning.speed);
       return band === 'boost' ? 'Boost' : band === 'fast' ? 'Fast' : 'Cruise';
     }
@@ -138,6 +141,10 @@ export class PoseSystem {
   private readonly bendPlane = new BendPlane();
   private rig!: PoseRig;
   private flare = 0;
+  /** Sprung 0 to 1 share of the U-turn tuck. Passes both ends a little. */
+  private tuck = { value: 0, rate: 0 };
+  private previousTuck = 0;
+  private tuckSide = 1;
   private previousMode: SuitState['mode'] = 'Grounded';
   readonly gait = new Gait();
   readonly touchdown = new Touchdown();
@@ -185,11 +192,12 @@ export class PoseSystem {
     model.position.set(0,-SUIT_HEIGHT/2,0).applyQuaternion(model.quaternion);
   }
 
-  tick(state: SuitState, _input: InputState, dt: number) {
+  tick(state: SuitState, input: InputState, dt: number) {
     const seconds = dt * (settings.slowMotion ? settings.slowScale : 1);
     this.previousVelocity.copy(this.velocity);
     this.velocity.copy(state.velocity);
-    const target = selectPose(state);
+    const target = selectPose(state,input);
+    this.tickTuck(state,seconds);
     this.gait.tick(state,uprightLevel(state.orientation,this.level,this.local),seconds,dt);
     this.touchdown.tick(state,seconds);
     if (state.mode === 'Hover') this.drive.sample(state,this.previousVelocity,dt,this.previousMode === 'Hover');
@@ -203,6 +211,29 @@ export class PoseSystem {
     this.hover.tick(selected === 'Hover',state,seconds,this.drive);
   }
 
+  private tickTuck({ manoeuvre }: SuitState, seconds: number) {
+    const { uTurn } = tuning;
+    let goal = 0;
+    if (manoeuvre?.kind === 'u-turn') {
+      this.tuckSide = manoeuvre.direction;
+      goal = Number(manoeuvre.tick*TICK_DT < uTurn.tuck+uTurn.turn*settings.tuck.open);
+    }
+    this.previousTuck = this.tuck.value;
+    const next = spring(this.tuck.value,this.tuck.rate,settings.forcePose === 'Auto' ? goal : 0,seconds,settings.tuck);
+    const still = !goal && Math.abs(next.value) < 1e-4 && Math.abs(next.rate) < 1e-3;
+    this.tuck = still ? { value: 0, rate: 0 } : next;
+  }
+
+  /** Curl up and open out again, leaning and looking into the turn. */
+  private applyTuck(amount: number) {
+    const tucked = settings.poses['u-turn'];
+    for (const key of channels) {
+      // These are already near an end stop in flight, so only the rest carries past.
+      const w = key === 'lookUp' || key === 'fold' || key === 'knee' || key === 'elbow' ? clamp(amount,0,1) : amount;
+      this.pose[key] = lerp(this.pose[key],tucked[key]*(key === 'sideLean' ? this.tuckSide : 1),w);
+    }
+  }
+
   render(alpha: number) {
     const alignWeight = this.blend.sample(alpha,this.weights);
     if (settings.enabled) {
@@ -212,9 +243,13 @@ export class PoseSystem {
         if (!w) continue;
         for (const key of channels) this.pose[key] += w*settings.poses[name][key];
       }
+      const tuck = lerp(this.previousTuck,this.tuck.value,alpha);
+      if (tuck) this.applyTuck(tuck);
       this.applyBase(alpha,alignWeight);
-      const { Idle, Walk, Run, SoftLanding, HardLanding, Approach } = this.weights;
-      this.stand(clamp(Idle+Walk+Run+SoftLanding+HardLanding,0,1));
+      this.rig.head.quaternion.setFromAxisAngle(Y,degToRad(settings.tuck.lookInto)*tuck*this.tuckSide);
+      const { Idle, Walk, Run, SoftLanding, HardLanding, Approach, Crouch } = this.weights;
+      this.rig.hips.position.z += Crouch*settings.crouchBack;
+      this.stand(clamp(Crouch+Idle+Walk+Run+SoftLanding+HardLanding,0,1));
       // In hover the limbs steer, so hide the capsule's sideways lean. Everything
       // after this sees the attitude the pelvis is really drawn at.
       sidewaysLevel(this.root.quaternion,this.level,this.local);

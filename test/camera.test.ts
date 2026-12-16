@@ -130,7 +130,7 @@ describe('chase rig', () => {
     expect(camera.fov).toBe(60);
   });
 
-  it('tracks travel through a full roll with a drifting nose and limits camera bank', () => {
+  it('stays behind the nose through a full roll and limits camera bank', () => {
     const suit = flying();
     const yaw = new Quaternion().setFromAxisAngle(WORLD_UP, 0.4);
     const { camera, rig } = setup(suit);
@@ -140,8 +140,10 @@ describe('chase rig', () => {
       suit.orientation.copy(yaw).multiply(roll);
       rig.tick(suit, TICK_DT);
       rig.render(suit.position, 1);
-      const focus = suit.position.clone().addScaledVector(suit.velocity.clone().normalize(), c.lookAhead);
-      expect(noseOf(camera.quaternion).angleTo(focus.sub(camera.position))).toBeLessThan(1e-6);
+      if (i > TICK_RATE) {
+        const focus = suit.position.clone().addScaledVector(noseOf(yaw), c.lookAhead);
+        expect(noseOf(camera.quaternion).angleTo(focus.sub(camera.position))).toBeLessThan(0.02);
+      }
       maxTilt = Math.max(maxTilt, Math.abs(Math.asin(rightOf(camera.quaternion).dot(WORLD_UP))));
     }
     expect(maxTilt).toBeGreaterThan(0);
@@ -223,30 +225,20 @@ describe('arrow-key orbit', () => {
   };
   const hovering = (): SuitState => ({ ...flying(0), mode: 'Hover' });
 
-  it('goes to the side and the front, stays there, and centres on him', () => {
+  it('goes to the side and the front, and centres on him', () => {
     const suit = hovering();
     const { camera, rig } = setup(suit);
     const quarter = 90 / c.orbit.turnSpeed;
     swing(rig, suit, quarter, ['ArrowLeft']);
-    swing(rig, suit, 1, []);
+    swing(rig, suit, c.orbit.returnDelay, []);
     expect(camera.position.x).toBeLessThan(-5); // his left, seen from his left
     expect(Math.abs(camera.position.z)).toBeLessThan(0.1);
     swing(rig, suit, quarter, ['ArrowLeft']);
-    swing(rig, suit, 3, []);
+    swing(rig, suit, c.orbit.returnDelay, []);
     expect(camera.position.z).toBeLessThan(-5);
     const centre = suit.position.clone().project(camera);
     expect(Math.hypot(centre.x, centre.y)).toBeLessThan(1e-3);
     expect(rightOf(camera.quaternion).y).toBeCloseTo(0);
-  });
-
-  it('R takes it back to exactly the view it left', () => {
-    const suit = hovering();
-    const { camera, rig } = setup(suit);
-    const before = camera.position.clone();
-    swing(rig, suit, 1.4, ['ArrowRight', 'ArrowUp']);
-    expect(camera.position.distanceTo(before)).toBeGreaterThan(5);
-    swing(rig, suit, 4, [], ['KeyR']);
-    expect(camera.position.distanceTo(before)).toBeLessThan(1e-3);
   });
 
   it('stops short of overhead, and at the floor he stands on', () => {
@@ -264,6 +256,8 @@ describe('arrow-key orbit', () => {
     const suit = flying();
     const { camera, rig } = setup(suit);
     swing(rig, suit, 90 / c.orbit.turnSpeed, ['ArrowLeft']);
+    const delay = c.orbit.returnDelay;
+    c.orbit.returnDelay = 99; // stay out there for the whole loop
     swing(rig, suit, 1, []);
     const rate = tuning.turnRate.fast * Math.PI / 180;
     const ticks = Math.round(2 * Math.PI / rate * TICK_RATE);
@@ -275,6 +269,7 @@ describe('arrow-key orbit', () => {
       expect(camera.position.x).toBeLessThan(-5);
       expect(upOf(camera.quaternion).y).toBeGreaterThan(0.9);
     }
+    c.orbit.returnDelay = delay;
   });
 });
 

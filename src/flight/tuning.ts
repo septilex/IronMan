@@ -1,5 +1,5 @@
 /** Bump whenever flight feel changes, and say why in CHANGELOG.md. */
-export const PHYSICS_VERSION = 8;
+export const PHYSICS_VERSION = 9;
 
 /**
  * Every feel constant lives here, grouped; the debug panel builds one folder per group.
@@ -14,15 +14,19 @@ export const tuning = {
   // Map coordinates in metres. Applied at world creation, independent of the survey origin.
   tower: { x: 0, z: 0 },
   controls: {
+    /** Moving the mouse orbits the camera, like the arrow keys. It never steers. */
+    mouseLook: true,
     /** Degrees per pixel. */
     mouseSensitivity: 0.12,
-    /** How far up or down you can look on the ground and in hover. */
-    maxLookPitch: 60,
+    /** The version 8 drift: WASD slides him about in Hover and Shift runs. Kept for later, unused. */
+    strafe: false,
   },
   ground: {
     walkSpeed: 1.8,
-    /** Shift held. Only forwards or sideways; backing up is always a walk. */
+    /** Built up to while W, A or D is held. Backing up is always a walk. */
     runSpeed: 10.5,
+    /** Degrees per second on A and D. */
+    turnRate: 130,
     /** m/s²: speeding up, skidding to a stop with no keys, and easing from a run to a walk. */
     accel: 5.5,
     brake: 16,
@@ -53,7 +57,7 @@ export const tuning = {
     duration: 0.7,
   },
   landing: {
-    /** Descend or hold C within this distance to land on a gentle surface. */
+    /** Descend or hold Shift within this distance to land on a gentle surface. */
     startHeight: 6,
     maxSlope: 30,
     /** Descent speed = height × this, kept between the two speeds below. */
@@ -61,7 +65,7 @@ export const tuning = {
     minDescentSpeed: 1.6,
     maxDescentSpeed: 7,
     response: 6,
-    /** Shift + C in Hover: drop without slowing for the ground. */
+    /** The fastest fall: scales the camera shake of a hard landing. */
     dropSpeed: 22,
     /** Touching down at least this fast is a hard landing, which holds before moving again. */
     hardSpeed: 8,
@@ -80,6 +84,7 @@ export const tuning = {
     staggerTime: 0.5,
   },
   speed: {
+    /** Not a band you can hold any more: only a point on the way up to Fast. */
     cruise: 70,
     fast: 160,
     boost: 320,
@@ -91,12 +96,10 @@ export const tuning = {
     boost: 320 / (180 / 65),
   },
   slowing: {
-    /** S held, m/s². */
+    /** No direction key held, until the stop takes over, m/s². */
     brake: 85,
     /** Dropping to a lower band, e.g. releasing B, m/s². */
     bandDrop: 35,
-    /** No throttle: a response, see above. */
-    coastDrag: 0.25,
   },
   /** How hard velocity is pulled towards the nose, per band. Lower drifts more. */
   grip: {
@@ -111,15 +114,13 @@ export const tuning = {
     boost: 55,
   },
   steering: {
-    /** Turn rate asked for per degree between nose and reticle. */
-    aimGain: 4.5,
-    /** How far the reticle can lead the nose. Keep below half the camera FOV. */
-    maxAimAngle: 24,
     /** How fast the suit reaches the turn rate it was asked for. */
     rateResponse: 12,
-    /** Space / C: how fast the reticle climbs or dives, and the angle it stops at. */
-    assistRate: 70,
-    assistMaxAngle: 60,
+    /** Nose angle while Space climbs or Shift descends. Level otherwise. */
+    climbAngle: 35,
+    /** Pitch rate asked for per degree still to go, and its limit in degrees per second. */
+    pitchGain: 3,
+    pitchRate: 60,
   },
   roll: {
     /** Fastest roll back to upright. */
@@ -127,19 +128,34 @@ export const tuning = {
     /** Bank at full turn rate, and how fast it builds. */
     maxBank: 60,
     bankResponse: 5,
-    /** Roll rate back to upright per degree of tilt, when not pitching. */
+    /** Roll rate back to upright per degree of tilt. */
     levelGain: 2,
   },
   manoeuvres: {
     doubleTapWindow: 0.25,
     rollDuration: 0.6,
-    reversalDuration: 0.4,
-    /** Brief taps still use normal braking. Holding commits to the flare. */
+    /** Seconds with no direction key before the stop begins, so changing keys never brakes. */
     stopHold: 0.15,
     stopDuration: 0.9,
     stopPitch: 35,
     /** Fraction of the stop spent rising into the flare; the rest settles upright. */
     stopFlarePeak: 0.45,
+  },
+  /** S: wind up, roll right over while turning about, recover. Seconds and degrees. */
+  uTurn: {
+    tuck: 0.18,
+    turn: 0.9,
+    recover: 0.3,
+    /** After it ends, before S starts another. */
+    cooldown: 0.5,
+    /** Lean away from the roll first. */
+    windUp: 14,
+    spin: 360,
+    /** Spring that carries the roll: cycles per second, and damping (below 1 overshoots). */
+    rollFrequency: 3,
+    rollDamping: 0.6,
+    /** Share of his speed left halfway round. Lower turns tighter. */
+    keepSpeed: 0.45,
   },
   dive: {
     /** Gravity fades in beyond this angle below the horizon. */

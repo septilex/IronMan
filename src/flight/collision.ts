@@ -144,7 +144,7 @@ export async function createCollisionWorld(
     if (gap > skin * 2) return null;
     return {
       ...suit, position: contact.clone().setY(contact.y - gap), velocity: along.clampLength(0, keepSpeed),
-      mode: 'Grounded', modeTime: 0, bank: 0, aimOnNose: false, touchdown: { speed },
+      mode: 'Grounded', modeTime: 0, bank: 0, touchdown: { speed },
     };
   }
 
@@ -167,7 +167,7 @@ export async function createCollisionWorld(
       ({ hard, velocity } = contactVelocity(velocity, normal, t.impact));
     }
     if (hard) {
-      return { ...suit, position, velocity, mode: 'Impact', modeTime: 0, bank: 0, aimOnNose: false };
+      return { ...suit, position, velocity, mode: 'Impact', modeTime: 0, bank: 0 };
     }
     return { ...suit, position, velocity };
   }

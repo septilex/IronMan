@@ -12,7 +12,7 @@ import { prepareResident } from '../src/world/resident';
 import { decodeSolids, retryUntilReady, towerSolid, type Solid } from '../src/world/solids';
 
 const inventory = await decodeSolids(manifest,bytes.buffer,async () => {});
-const boost = { held: new Set(['KeyB']), pressed: new Set<string>(), mouseDx: 0, mouseDy: 0 };
+const boost = { held: new Set(['KeyW','KeyB']), pressed: new Set<string>(), mouseDx: 0, mouseDy: 0 };
 const material = new MeshBasicMaterial();
 let world: CollisionWorld;
 let largestBatch = 0;

@@ -4,7 +4,17 @@ export type FlightMode = 'Grounded' | 'Takeoff' | 'Hover' | 'Flight' | 'Landing'
 
 export type Manoeuvre =
   | { kind: 'roll'; tick: number; direction: number; angle: number }
-  | { kind: 'reverse'; tick: number; travel: Quaternion; from: Quaternion; velocity: Vector3 }
+  | {
+    kind: 'u-turn'; tick: number;
+    /** +1 turns left, -1 right. */
+    direction: number;
+    /** Attitude on entry without its roll, and the rotation from its heading to the flight path. */
+    frame: Quaternion; travel: Quaternion;
+    /** Speed to leave with. */
+    speed: number;
+    /** Sprung roll about the nose, radians and rad/s. */
+    roll: number; rollRate: number;
+  }
   | { kind: 'stop'; tick: number; from: Quaternion; velocity: Vector3; heading: Quaternion };
 
 /**
@@ -24,14 +34,14 @@ export interface SuitState {
   angularVelocity: Vector3;
   /** Auto-bank included in `orientation`, radians about body Z. Zero outside Flight. */
   bank: number;
-  /** Unit world direction the player points at: the reticle in Flight, else the look direction. */
+  /** Unit world direction he faces: the nose in Flight, else a level heading. */
   aim: Vector3;
-  /** The reticle rides on the nose: set by A and D, cleared by mouse, Space or C. */
-  aimOnNose: boolean;
   manoeuvre: Manoeuvre | null;
   rollTap: { direction: number; time: number } | null;
-  /** Keep a held flight brake from becoming reverse thrust on entry to Hover. */
+  /** Seconds in Flight with no direction key held. */
   brakeTime: number;
+  /** Seconds before S can start another U-turn. */
+  uTurnCooldown: number;
   /** Age of the last Boost start, in simulation seconds. */
   boost: { held: boolean; age: number } | null;
   /** Speed into the surface at the last touchdown. Null in the air. `modeTime` is its age. */
@@ -52,10 +62,10 @@ export function createSuitState(feet: Vector3): SuitState {
     angularVelocity: new Vector3(),
     bank: 0,
     aim: new Vector3(0, 0, -1),
-    aimOnNose: false,
     manoeuvre: null,
     rollTap: null,
     brakeTime: 0,
+    uTurnCooldown: 0,
     boost: null,
     touchdown: null,
   };

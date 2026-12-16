@@ -14,16 +14,19 @@
         color: #fff; background: rgb(0 0 0 / 0.55); border-radius: 4px;
         pointer-events: none;
       }
-      #reticle {
-        position: fixed; top: 0; left: 0; width: 26px; height: 26px; box-sizing: border-box;
-        border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 3px rgb(0 0 0 / 0.7);
+      #menu {
+        position: fixed; inset: 0; margin: auto; width: max-content; height: max-content; padding: 18px 26px;
+        font: 15px/1.6 system-ui, sans-serif; color: #fff; background: rgb(10 18 28 / 0.82); border-radius: 8px;
         pointer-events: none;
       }
+      #menu h2 { margin: 0 0 8px; font-size: 20px; }
+      #menu td { padding: 1px 0; }
+      #menu td:first-child { padding-right: 26px; font-weight: 600; color: #a8deff; }
+      #menu p { margin: 10px 0 0; opacity: 0.85; }
     </style>
   </head>
   <body>
     <div id="readout">loading…</div>
-    <div id="reticle" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -1,7 +1,7 @@
 import { Box3, MathUtils, Quaternion, Ray, Vector3, type PerspectiveCamera } from 'three/webgpu';
 import { axis, type InputState } from '../core/input';
 import {
-  blend, fromRotationVector, headingOf, noseOf, rightOf, rollToLevel, rotationBetween, upOf,
+  blend, fromRotationVector, headingOf, noseOf, rightOf, rollToLevel, rotationBetween, upOf, valueAtSpeed,
 } from '../flight/math';
 import type { SuitState } from '../flight/state';
 import type { Tuning } from '../flight/tuning';
@@ -37,12 +37,18 @@ function springView(view: Quaternion, goal: Quaternion, rates: Vector3, hz: numb
   };
 }
 
-/** Follow body heading without inheriting hover lean. Keep the player's vertical look. */
+/** Follow body heading without inheriting hover lean. */
 function uprightView(suit: SuitState): Quaternion {
   const flat = noseOf(suit.orientation).setY(0);
-  const heading = headingOf(flat.lengthSq() > Number.EPSILON ? flat : suit.aim);
-  const pitch = Math.asin(clamp(suit.aim.y, -1, 1));
-  return heading.multiply(new Quaternion().setFromAxisAngle(RIGHT, pitch));
+  return headingOf(flat.lengthSq() > Number.EPSILON ? flat : suit.aim);
+}
+
+/** Swing out to the side while he banks through a turn, on top of the lag the spring already has. */
+function turnSwing(suit: SuitState, tuning: Tuning): number {
+  if (suit.manoeuvre?.kind === 'u-turn') return 0;
+  const bank = suit.bank / degToRad(tuning.roll.maxBank);
+  const lag = valueAtSpeed(suit.velocity.length(), tuning.speed, tuning.turnRate) / (Math.PI * c.springFrequency);
+  return -bank * degToRad(c.turnSwing - lag);
 }
 
 function followView(suit: SuitState, previous: Quaternion, tuning: Tuning, dt: number) {
@@ -51,14 +57,9 @@ function followView(suit: SuitState, previous: Quaternion, tuning: Tuning, dt: n
     return { horizon: view, view };
   }
 
-  // At takeoff the remaining hover velocity can point sideways or even backwards.
-  const speed = suit.velocity.length();
-  const weight = smoothstep(speed, tuning.hover.maxSpeed, tuning.speed.cruise);
-  const forward = noseOf(suit.orientation);
-  if (weight > 0) {
-    const turn = new Quaternion().setFromUnitVectors(forward, suit.velocity.clone().normalize());
-    forward.applyQuaternion(new Quaternion().slerp(turn, weight));
-  }
+  // Behind the body, not its path, which drifts wide in a turn. A stop flares up, so keep level then.
+  const move = suit.manoeuvre;
+  const forward = noseOf(move?.kind === 'stop' ? move.heading : suit.orientation);
 
   // Carry the horizon through vertical instead of rebuilding it from a singular cross product.
   // Relax back to world up outside loops. A full suit roll never accumulates in this frame.
@@ -68,8 +69,10 @@ function followView(suit: SuitState, previous: Quaternion, tuning: Tuning, dt: n
   horizon.multiply(new Quaternion().setFromAxisAngle(BACK, level)).normalize();
 
   const side = -upOf(suit.orientation).dot(rightOf(horizon));
-  const bank = side * degToRad(lerp(c.bank, c.loopBank, loop));
-  const view = horizon.clone().multiply(new Quaternion().setFromAxisAngle(BACK, bank));
+  // He rolls right over in a U-turn. The horizon does not rock with him.
+  const bank = move?.kind === 'u-turn' ? 0 : side * degToRad(lerp(c.bank, c.loopBank, loop));
+  const view = horizon.clone().multiply(new Quaternion().setFromAxisAngle(BACK, bank))
+    .premultiply(new Quaternion().setFromAxisAngle(UP, turnSwing(suit, tuning)));
   return { horizon, view };
 }
 
@@ -87,16 +90,21 @@ function floorBelow({ x, y, z }: Vector3): number {
 /** Where the player has swung the camera, in radians. Zero is behind him, positive right and up. */
 interface Orbit { turn: number; tilt: number }
 
-/** Arrows swing the camera and leave it there. R brings it back behind him. */
-function stepOrbit(orbit: Orbit, returning: boolean, input: InputState, lowest: number, dt: number): Orbit {
-  const { turnSpeed, tiltSpeed, highest, returnResponse } = c.orbit;
-  const keep = returning ? 1 - blend(returnResponse, dt) : 1;
-  const turn = orbit.turn * keep + axis(input, 'ArrowRight', 'ArrowLeft') * degToRad(turnSpeed) * dt;
-  const tilt = orbit.tilt * keep + axis(input, 'ArrowUp', 'ArrowDown') * degToRad(tiltSpeed) * dt;
+/** How far the arrows and the mouse swing the camera this tick, in radians. */
+function orbitKeys(input: InputState, controls: Tuning['controls'], dt: number): Orbit {
+  const { turnSpeed, tiltSpeed } = c.orbit;
+  const pixel = controls.mouseLook ? controls.mouseSensitivity : 0;
   return {
-    // Wrapped, so R always takes the short way round.
-    turn: MathUtils.euclideanModulo(turn + Math.PI, 2 * Math.PI) - Math.PI,
-    tilt: clamp(tilt, lowest, degToRad(highest)),
+    turn: degToRad(axis(input, 'ArrowRight', 'ArrowLeft') * turnSpeed * dt + input.mouseDx * pixel),
+    tilt: degToRad(axis(input, 'ArrowUp', 'ArrowDown') * tiltSpeed * dt - input.mouseDy * pixel),
+  };
+}
+
+function stepOrbit(orbit: Orbit, move: Orbit, lowest: number): Orbit {
+  return {
+    // Wrapped, so the way back is always the short way round.
+    turn: MathUtils.euclideanModulo(orbit.turn + move.turn + Math.PI, 2 * Math.PI) - Math.PI,
+    tilt: clamp(orbit.tilt + move.tilt, lowest, degToRad(c.orbit.highest)),
   };
 }
 
@@ -196,7 +204,9 @@ export class ChaseRig {
   private readonly pitch = new Quaternion();
   private time = 0;
   private orbit: Orbit = { turn: 0, tilt: 0 };
-  private returning = false;
+  /** Where the arrows or mouse last left it, and how long ago in seconds. */
+  private released: Orbit = { turn: 0, tilt: 0 };
+  private idle = 0;
   private current: Pose;
   private previous: Pose;
 
@@ -211,17 +221,24 @@ export class ChaseRig {
     this.placeBoom(suit.position);
   }
 
-  /** `footfall` dips the view as a heavy step lands, 0 to 1. `input` swings it with the arrows. */
+  /** `footfall` dips the view as a heavy step lands, 0 to 1. `input` swings it with the arrows and mouse. */
   tick(suit: SuitState, dt: number, footfall = 0, input?: InputState): void {
     this.previous = this.current;
     this.time += dt;
-    const { springFrequency } = c;
+    const springFrequency = suit.manoeuvre?.kind === 'u-turn' ? c.uTurnFrequency : c.springFrequency;
     const goal = followView(suit, this.horizon, this.tuning, dt);
     this.horizon = goal.horizon;
     if (input) {
-      const arrows = axis(input, 'ArrowRight', 'ArrowLeft') !== 0 || axis(input, 'ArrowUp', 'ArrowDown') !== 0;
-      this.returning = !arrows && (this.returning || input.pressed.has('KeyR'));
-      this.orbit = stepOrbit(this.orbit, this.returning, input, this.lowestTilt(suit.position), dt);
+      const move = orbitKeys(input, this.tuning.controls, dt);
+      if (move.turn || move.tilt) {
+        this.idle = 0;
+        this.orbit = this.released = stepOrbit(this.orbit, move, this.lowestTilt(suit.position));
+      } else {
+        this.idle += dt;
+        const { returnDelay, returnSeconds } = c.orbit;
+        const left = 1 - MathUtils.smootherstep(this.idle, returnDelay, returnDelay + returnSeconds);
+        this.orbit = { turn: this.released.turn * left, tilt: this.released.tilt * left };
+      }
     }
     const view = orbitView(goal.view, goal.horizon, this.orbit);
     const orbit = springView(this.previous.view, view, this.rates, springFrequency, dt);

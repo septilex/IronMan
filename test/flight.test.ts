@@ -4,10 +4,9 @@ import type { InputState } from '../src/core/input';
 import { TICK_DT, TICK_RATE } from '../src/core/loop';
 import { createRandom } from '../src/core/random';
 import { contactVelocity, createCollisionWorld } from '../src/flight/collision';
-import { bandOf, steeringFrame, stepSuit } from '../src/flight/controller';
+import { steeringFrame, stepSuit } from '../src/flight/controller';
 import {
-  aimError, clampToCone, integrateOrientation, noseOf, rightOf, rotationBetween, tilt, upOf,
-  valueAtSpeed,
+  integrateOrientation, noseOf, rightOf, rotationBetween, upOf, valueAtSpeed,
 } from '../src/flight/math';
 import { altitudeOf, createSuitState, SUIT_RADIUS, type FlightMode, type SuitState } from '../src/flight/state';
 import { tuning, type Tuning } from '../src/flight/tuning';
@@ -45,35 +44,19 @@ function airborne(mode: FlightMode, speed = 0): SuitState {
   return { ...createSuitState(new Vector3(0, 2000, 0)), mode, velocity: new Vector3(0, 0, -speed) };
 }
 
+/** The version 8 hover drift, kept behind a switch. */
+const strafing: Tuning = { ...tuning, controls: { ...tuning.controls, strafe: true } };
 const AHEAD = new Vector3(0, 0, -1);
 const onRoof = (): SuitState => createSuitState(new Vector3(TOWER.x, TOWER.height, TOWER.z));
 const speedOf = (s: SuitState): number => s.velocity.length();
-const degrees = (radians: number): number => (radians * 180) / Math.PI;
 const noseDirection = (s: SuitState): Vector3 => noseOf(s.orientation);
 
 describe('flight maths', () => {
-  it('finds the turn towards a direction, with the right signs', () => {
-    const level = new Quaternion();
-    expect(aimError(level, new Vector3(1, 0, 0)).turn).toBeCloseTo(-Math.PI / 2);
-    expect(aimError(level, new Vector3(0, 1, 0)).pitch).toBeCloseTo(Math.PI / 2);
-    expect(Math.abs(aimError(level, new Vector3(0, 0, 1)).turn)).toBeCloseTo(Math.PI);
-    expect(aimError(level, AHEAD).turn).toBeCloseTo(0);
-  });
-
   it('integrates a body rate that rotationBetween can recover', () => {
     const from = new Quaternion().setFromAxisAngle(new Vector3(1, 2, 3).normalize(), 1);
     const rates = new Vector3(0.3, -0.5, 0.8);
     const back = rotationBetween(from, integrateOrientation(from, rates, 1));
     expect(back.distanceTo(rates)).toBeLessThan(1e-6);
-  });
-
-  it('clamps to a cone and to a climb angle', () => {
-    expect(clampToCone(new Vector3(1, 0, 0), AHEAD, 0.4).angleTo(AHEAD)).toBeCloseTo(0.4);
-    expect(Math.asin(tilt(AHEAD, 2, 1).y)).toBeCloseTo(1);
-    expect(Math.asin(tilt(AHEAD, -2, 1).y)).toBeCloseTo(-1);
-    // Already steeper than the limit: left alone, not pulled back.
-    const steep = new Vector3(0, Math.sin(1.3), -Math.cos(1.3));
-    expect(tilt(steep, 0.1, 1).distanceTo(steep)).toBeLessThan(1e-9);
   });
 
   it('blends band values by speed', () => {
@@ -94,11 +77,9 @@ describe('states', () => {
     expect(suit.mode).toBe('Hover');
     expect(altitudeOf(suit)).toBeGreaterThan(TOWER.height + 3);
 
-    suit = run(suit, 1, ['KeyW']);
-    expect(suit.mode).toBe('Hover');
-    suit = run(suit, 2, ['KeyW', 'ShiftLeft']);
+    suit = run(suit, 2, ['KeyW']);
     expect(suit.mode).toBe('Flight');
-    suit = run(suit, 2, ['KeyS']);
+    suit = run(suit, 2, []);
     expect(suit.mode).toBe('Hover');
   });
 
@@ -106,16 +87,12 @@ describe('states', () => {
     expect(run(airborne('Flight'), 0.1, ['KeyW']).mode).toBe('Flight');
   });
 
-  it('coasts down to Hover with no keys held', () => {
-    expect(run(airborne('Flight', 40), 10, []).mode).toBe('Hover');
-  });
-
-  it('lands softly on the tower roof with C, and stays there', () => {
+  it('lands softly on the tower roof with Shift, and stays there', () => {
     const start: SuitState = { ...onRoof(), mode: 'Hover' };
     start.position.y += 15;
     const modes = new Set<FlightMode>();
     let lastFallSpeed = 0;
-    const suit = run(start, 8, ['KeyC'], (s) => {
+    const suit = run(start, 8, ['ShiftLeft'], (s) => {
       modes.add(s.mode);
       if (s.mode === 'Landing') lastFallSpeed = -s.velocity.y;
     });
@@ -124,16 +101,17 @@ describe('states', () => {
     expect(lastFallSpeed).toBeLessThan(2.5);
   });
 
-  it('never goes below the ground, even diving at Boost', () => {
+  it('never goes below the ground, even flown straight into it at Boost', () => {
     const dive = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
     const start = { ...airborne('Flight', 100), orientation: dive, aim: noseOf(dive) };
+    start.position.y = 60;
     let bounced = false;
-    const end = run(start, 20, ['KeyB'], (s) => {
+    const end = run(start, 20, ['KeyW', 'KeyB'], (s) => {
       expect(altitudeOf(s)).toBeGreaterThanOrEqual(0);
       if (s.mode === 'Impact' && s.velocity.y > 0) bounced = true;
     });
     expect(bounced).toBe(true);
-    expect(end.mode).toBe('Hover');
+    expect(end.mode).toBe('Flight');
   });
 
   it('recovers from Impact', () => {
@@ -155,13 +133,13 @@ describe('collision and landing', () => {
     try {
       const start = airborne('Flight', tuning.speed.boost);
       start.position.set(0, 5, 1);
-      const hit = stepSuit(start, keys(['KeyB']), tuning, world, TICK_DT);
+      const hit = stepSuit(start, keys(['KeyW', 'KeyB']), tuning, world, TICK_DT);
       expect(hit.mode).toBe('Impact');
       expect(hit.position.z).toBeCloseTo(wall.depth / 2 + SUIT_RADIUS + tuning.collision.skin, 2);
       expect(hit.velocity.z).toBeCloseTo(tuning.speed.boost * tuning.impact.restitution, 1);
       let suit = hit;
       for (let i = 0; i < TICK_RATE * tuning.impact.staggerTime - 1; i++) {
-        suit = stepSuit(suit, keys(['KeyW', 'ShiftLeft']), tuning, world, TICK_DT);
+        suit = stepSuit(suit, keys(['KeyW']), tuning, world, TICK_DT);
         expect(suit.mode).toBe('Impact');
       }
       expect(suit.position.z).toBeGreaterThan(hit.position.z);
@@ -188,12 +166,12 @@ describe('collision and landing', () => {
     const end = run({ ...start, mode: 'Hover' }, 2, ['KeyW', 'KeyD'], (s) => {
       expect(s.mode).toBe('Hover');
       expect(s.position.z).toBeGreaterThanOrEqual(TOWER.depth / 2 + SUIT_RADIUS - 0.001);
-    });
+    }, strafing);
     expect(end.position.x).toBeGreaterThan(7);
     expect(end.position.z).toBeCloseTo(TOWER.depth / 2 + SUIT_RADIUS, 1);
   });
 
-  it.each(['Hover', 'Flight'] as const)('auto-lands a slow descent from %s without C', (mode) => {
+  it.each(['Hover', 'Flight'] as const)('auto-lands a slow descent from %s without Shift', (mode) => {
     const start = onRoof();
     start.mode = mode;
     start.position.y += tuning.landing.startHeight;
@@ -209,10 +187,10 @@ describe('collision and landing', () => {
   it('allows manual landing from stationary Hover only within reach', () => {
     const start: SuitState = { ...onRoof(), mode: 'Hover' };
     start.position.y += tuning.landing.startHeight + 1;
-    expect(step(start, keys(['KeyC'])).mode).toBe('Hover');
+    expect(step(start, keys(['ShiftLeft'])).mode).toBe('Hover');
     start.position.y -= 2;
     expect(step(start, keys([])).mode).toBe('Hover');
-    expect(step(start, keys(['KeyC'])).mode).toBe('Landing');
+    expect(step(start, keys(['ShiftLeft'])).mode).toBe('Landing');
   });
 
   it.each([20, 40])('checks the ray normal on a %i degree roof for both landing modes', async (angle) => {
@@ -228,10 +206,10 @@ describe('collision and landing', () => {
       const expected = angle < tuning.landing.maxSlope ? 'Landing' : 'Hover';
       expect(stepSuit(start, keys([]), tuning, world, TICK_DT).mode).toBe(expected);
       start.velocity.y = 0;
-      let suit = stepSuit(start, keys(['KeyC']), tuning, world, TICK_DT);
+      let suit = stepSuit(start, keys(['ShiftLeft']), tuning, world, TICK_DT);
       expect(suit.mode).toBe(expected);
       for (let i = 0; i < 3 * TICK_RATE; i++) {
-        suit = stepSuit(suit, keys(['KeyC']), tuning, world, TICK_DT);
+        suit = stepSuit(suit, keys(['ShiftLeft']), tuning, world, TICK_DT);
       }
       expect(suit.mode).toBe(expected === 'Landing' ? 'Grounded' : 'Hover');
     } finally {
@@ -239,61 +217,28 @@ describe('collision and landing', () => {
     }
   });
 
-  it('walks on the roof and enters Hover when walking off the edge', () => {
+  it('runs off the edge of the roof and straight into Flight', () => {
+    let fell = false;
     const start = onRoof();
-    const walked = run(start, 2, ['KeyW']);
+    const walked = run(start, 0.8, ['KeyW']);
     expect(walked.mode).toBe('Grounded');
-    expect(speedOf(walked)).toBeCloseTo(tuning.ground.walkSpeed);
+    expect(speedOf(walked)).toBeGreaterThan(tuning.ground.walkSpeed);
     expect(altitudeOf(walked)).toBeCloseTo(TOWER.height);
-    const end = run(walked, 12, ['KeyW']);
-    expect(end.mode).toBe('Hover');
+    const end = run(walked, 6, ['KeyW'], (s) => { if (s.mode === 'Hover') fell = true; });
+    expect(fell).toBe(true);
+    expect(end.mode).toBe('Flight');
     expect(end.position.z).toBeLessThan(-TOWER.depth / 2);
   });
 
-  it('runs with Shift, builds up to speed, and skids to a stop', () => {
-    const { runSpeed, walkSpeed } = tuning.ground;
-    const held = ['KeyW', 'ShiftLeft'];
-    const ground = createSuitState(new Vector3(0, 0, 150));
-    expect(speedOf(run(ground, 0.2, held))).toBeLessThan(runSpeed / 2);
-    const running = run(ground, 2.2, held);
-    expect(speedOf(running)).toBeCloseTo(runSpeed, 1);
-    expect(speedOf(run(ground, 2, ['KeyS', 'ShiftLeft']))).toBeCloseTo(walkSpeed, 1);
-    const stopped = run(running, 0.7, []);
-    expect(speedOf(stopped)).toBe(0);
-    const skid = running.position.z - stopped.position.z;
-    expect(skid).toBeGreaterThan(2.5);
-    expect(skid).toBeLessThan(4.5);
-  });
-
   it('keeps forward speed through a moving touchdown and runs it out', () => {
-    const start: SuitState = { ...createSuitState(new Vector3(0, 3, 150)), mode: 'Hover', velocity: new Vector3(0, 0, -8) };
+    const start: SuitState = { ...createSuitState(new Vector3(0, 0.6, 150)), mode: 'Hover', velocity: new Vector3(0, -3, -9) };
     let suit = start;
-    while (suit.mode !== 'Grounded') suit = step(suit, keys(['KeyC', 'KeyW']));
+    while (suit.mode !== 'Grounded') suit = step(suit, keys(['ShiftLeft']));
     expect(suit.touchdown!.speed).toBeLessThan(tuning.landing.hardSpeed);
-    expect(speedOf(suit)).toBeGreaterThan(6);
-    const after = run(suit, 0.4, []);
-    expect(speedOf(after)).toBeGreaterThan(3);
+    expect(speedOf(suit)).toBeGreaterThan(4);
+    const after = run(suit, 0.2, []);
+    expect(speedOf(after)).toBeGreaterThan(2);
     expect(speedOf(run(after, 1.5, []))).toBe(0);
-  });
-
-  it('lands hard from a Shift + C drop, holds, then moves; a late release softens it', () => {
-    const start: SuitState = { ...createSuitState(new Vector3(0, 20, 150)), mode: 'Hover' };
-    let suit = start;
-    while (suit.mode !== 'Grounded') suit = step(suit, keys(['KeyC', 'ShiftLeft']));
-    expect(suit.touchdown!.speed).toBeGreaterThan(15);
-    expect(altitudeOf(suit)).toBeCloseTo(0);
-    expect(speedOf(run(suit, tuning.landing.hardHold - 0.05, ['KeyW']))).toBe(0);
-    expect(speedOf(run(suit, tuning.landing.hardHold + 0.5, ['KeyW']))).toBeGreaterThan(1);
-    const hop = run(suit, 0.1, []);
-    const up = step(hop, keys(['Space'], { pressed: new Set(['Space']) }));
-    expect(up.mode).toBe('Takeoff');
-    expect(up.touchdown).toBeNull();
-
-    let soft = start;
-    while (soft.mode !== 'Grounded') {
-      soft = step(soft, keys(altitudeOf(soft) > tuning.landing.startHeight ? ['KeyC', 'ShiftLeft'] : []));
-    }
-    expect(soft.touchdown!.speed).toBeLessThan(tuning.landing.hardSpeed);
   });
 
   it('lands a steep dive out of Flight, but still slides when skimming and bounces off walls', () => {
@@ -324,16 +269,8 @@ describe('collision and landing', () => {
 });
 
 describe('hover', () => {
-  it('moves relative to the heading, up to hover speed', () => {
-    const facingRight = { ...airborne('Hover'), aim: new Vector3(1, 0, 0) };
-    const suit = run(facingRight, 4, ['KeyW']);
-    expect(suit.velocity.x).toBeGreaterThan(7.5);
-    expect(speedOf(suit)).toBeLessThanOrEqual(8.01);
-    expect(run(facingRight, 4, ['KeyD']).velocity.z).toBeGreaterThan(7.5);
-  });
-
   it('leans into movement, then overshoots upright slightly and settles', () => {
-    const moving = run(airborne('Hover'), 3, ['KeyW']);
+    const moving = run(airborne('Hover'), 3, ['KeyW'], undefined, strafing);
     expect(noseDirection(moving).y).toBeLessThan(-0.25);
 
     let highestNose = -1;
@@ -351,36 +288,11 @@ describe('hover', () => {
   });
 });
 
-describe('speed bands', () => {
-  it.each([
-    ['KeyW', 70, 1.6], ['ShiftLeft', 160, 2], ['KeyB', 320, 180 / 65],
-  ] as const)('retains the time from rest to the new %s target', (key, target, seconds) => {
-    expect(speedOf(run(airborne('Flight'), seconds / 2, [key]))).toBeCloseTo(target / 2, 0);
-    expect(speedOf(run(airborne('Flight'), seconds + 0.1, [key]))).toBeCloseTo(target);
-  });
-
-  it.each([
-    ['cruise', ['KeyW']],
-    ['fast', ['KeyW', 'ShiftLeft']],
-    ['boost', ['KeyW', 'ShiftLeft', 'KeyB']],
-  ] as const)('settles at %s', (band, held) => {
-    const speed = speedOf(run(airborne('Flight', 60), 6, [...held]));
-    expect(speed).toBeCloseTo(tuning.speed[band]);
-    expect(bandOf(speed, tuning.speed)).toBe(band);
-  });
-
-  it('brakes faster than it accelerates', () => {
-    const gained = speedOf(run(airborne('Flight', 50), 1, ['KeyB'])) - 50;
-    const lost = 150 - speedOf(run(airborne('Flight', 150), 1, ['KeyS']));
-    expect(lost).toBeGreaterThan(gained);
-  });
-});
-
 describe('steering', () => {
   it('keeps a unit quaternion through 10,000 random ticks', () => {
     const random = createRandom(7);
     const all = [
-      'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyB', 'KeyC', 'Space', 'ShiftLeft',
+      'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyB', 'Space', 'ShiftLeft',
       'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
     ];
     const seen = new Set<FlightMode>();
@@ -400,26 +312,14 @@ describe('steering', () => {
     expect(seen).toContain('Hover');
   });
 
-  it('completes a clean loop while the mouse keeps pulling up', () => {
-    const seconds = 360 / tuning.turnRate.cruise + 1 / tuning.steering.rateResponse;
-    let lowestUp = 1;
-    let sideways = 0;
-    let suit = airborne('Flight', 40);
-    for (let i = 0; i < seconds / TICK_DT; i++) {
-      suit = step(suit, keys(['KeyW'], { mouseDy: -60 }));
-      lowestUp = Math.min(lowestUp, upOf(suit.orientation).y);
-      sideways = Math.max(sideways, Math.abs(suit.position.x));
-    }
-    expect(lowestUp).toBeLessThan(-0.99);
-    expect(degrees(noseDirection(suit).angleTo(AHEAD))).toBeLessThan(10);
-    expect(upOf(suit.orientation).y).toBeGreaterThan(0.98);
-    expect(sideways).toBeLessThan(0.01);
-  });
-
-  it.each(['Flight', 'Hover', 'Grounded'] as const)('leaves %s alone under the arrow keys', (mode) => {
+  it.each(['Flight', 'Hover', 'Grounded'] as const)('leaves %s alone under the arrow keys and the mouse', (mode) => {
     const start = mode === 'Grounded' ? createSuitState(new Vector3()) : airborne(mode, mode === 'Flight' ? 40 : 0);
     const held = mode === 'Grounded' ? [] : ['KeyW'];
-    expect(run(start, 1, [...held, 'ArrowUp', 'ArrowRight'])).toEqual(run(start, 1, held));
+    let looking = start;
+    for (let i = 0; i < TICK_RATE; i++) {
+      looking = step(looking, keys([...held, 'ArrowUp', 'ArrowRight'], { mouseDx: 40, mouseDy: -25 }));
+    }
+    expect(looking).toEqual(run(start, 1, held));
   });
 
   it('turns and banks right on D, then levels out', () => {
@@ -430,66 +330,12 @@ describe('steering', () => {
     expect(rightOf(run(turning, 3, ['KeyW']).orientation).y).toBeCloseTo(0, 2);
   });
 
-  it('holds its climb angle through a turn on A', () => {
-    const climb = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.5);
-    const start = { ...airborne('Flight', 40), orientation: climb, aim: noseOf(climb) };
-    const suit = run(start, 1.5, ['KeyW', 'KeyA']);
-    expect(Math.abs(Math.asin(noseDirection(suit).y) - 0.5)).toBeLessThan(0.08);
-  });
-
-  it('flies to a mouse-aimed reticle without exceeding the turn rate', () => {
-    let suit = step(airborne('Flight', 40), keys(['KeyW'], { mouseDx: 150, mouseDy: -60 }));
-    const aim = suit.aim.clone();
-    expect(aim.x).toBeGreaterThan(0);
-    expect(aim.y).toBeGreaterThan(0);
-    suit = run(suit, 3, ['KeyW'], (s) => {
-      const { x, y } = s.angularVelocity;
-      expect(degrees(Math.hypot(x, y))).toBeLessThanOrEqual(tuning.turnRate.cruise + 0.01);
-    });
-    expect(degrees(noseDirection(suit).angleTo(aim))).toBeLessThan(0.5);
-    expect(degrees(suit.velocity.angleTo(aim))).toBeLessThan(1);
-  });
-
-  it('keeps the reticle within reach of the nose', () => {
-    const suit = step(airborne('Flight', 40), keys(['KeyW'], { mouseDx: 500 }));
-    expect(degrees(suit.aim.angleTo(AHEAD))).toBeCloseTo(tuning.steering.maxAimAngle);
-  });
-
-  it('snaps the reticle to the nose under A and D, with no bounce on release', () => {
-    const turning = run(airborne('Flight', 40), 1, ['KeyW', 'KeyD'], (s) => {
-      expect(s.aim.angleTo(noseDirection(s))).toBeLessThan(1e-6);
-    });
-    const from = noseDirection(turning);
-    let furthest = 0;
-    const end = run(turning, 1.5, ['KeyW'], (s) => {
-      furthest = Math.max(furthest, noseDirection(s).angleTo(from));
-    });
-    expect(degrees(furthest - noseDirection(end).angleTo(from))).toBeLessThan(0.5);
-  });
-
-  it('still answers the mouse while D is held', () => {
-    const fly = (mouseDy: number): SuitState => {
-      let suit = airborne('Flight', 40);
-      for (let i = 0; i < 30; i++) suit = step(suit, keys(['KeyW', 'KeyD'], { mouseDy }));
-      return suit;
-    };
-    expect(noseDirection(fly(-5)).y).toBeGreaterThan(noseDirection(fly(0)).y + 0.1);
-  });
-
-  it('climbs with Space and dives with C, stopping short of vertical', () => {
-    const limit = tuning.steering.assistMaxAngle;
-    const up = run(airborne('Flight', 40), 4, ['KeyW', 'Space']);
-    const down = run(airborne('Flight', 40), 4, ['KeyW', 'KeyC']);
-    expect(Math.abs(degrees(Math.asin(noseDirection(up).y)) - limit)).toBeLessThan(1);
-    expect(Math.abs(degrees(Math.asin(noseDirection(down).y)) + limit)).toBeLessThan(1);
-  });
-
-  it('drifts more at Boost than at Cruise for the same turn rate', () => {
+  it('drifts more at Boost than at Fast for the same turn rate', () => {
     const slip = (speed: number, held: string[]): number => {
       const suit = run(airborne('Flight', speed), 1, [...held, 'KeyD']);
-      const turnRate = steeringFrame(suit).angleTo(steeringFrame(step(suit, keys(held)))) / TICK_DT;
+      const turnRate = steeringFrame(suit).angleTo(steeringFrame(step(suit, keys([...held, 'KeyD'])))) / TICK_DT;
       return suit.velocity.angleTo(noseDirection(suit)) / turnRate;
     };
-    expect(slip(tuning.speed.boost, ['KeyB'])).toBeGreaterThan(slip(tuning.speed.cruise, ['KeyW']) * 1.3);
+    expect(slip(tuning.speed.boost, ['KeyW', 'KeyB'])).toBeGreaterThan(slip(tuning.speed.fast, ['KeyW']) * 1.3);
   });
 });

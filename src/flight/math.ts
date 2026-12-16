@@ -71,36 +71,6 @@ export function headingOf(direction: Vector3): Quaternion {
   return new Quaternion().setFromAxisAngle(WORLD_UP, Math.atan2(-direction.x, -direction.z));
 }
 
-/** Pitch and turn in radians (nose up and left positive) that would bring the nose onto `aim`. */
-export function aimError(q: Quaternion, aim: Vector3): { pitch: number; turn: number } {
-  const local = toLocal(aim, q);
-  const off = Math.hypot(local.x, local.y);
-  const angle = Math.atan2(off, -local.z);
-  // Straight ahead needs nothing; straight behind, pick a turn.
-  if (off < EPSILON) return { pitch: 0, turn: angle };
-  return { pitch: (local.y / off) * angle, turn: (-local.x / off) * angle };
-}
-
-/** Keeps a unit direction within `maxAngle` radians of `centre`. */
-export function clampToCone(direction: Vector3, centre: Vector3, maxAngle: number): Vector3 {
-  if (centre.angleTo(direction) <= maxAngle) return direction.clone();
-  const axis = new Vector3().crossVectors(centre, direction);
-  if (axis.length() < EPSILON) return centre.clone();
-  return centre.clone().applyAxisAngle(axis.normalize(), maxAngle).normalize();
-}
-
-/** Tilts a unit direction up (+) or down (-), stopping at `maxAngle` from the horizon. */
-export function tilt(direction: Vector3, radians: number, maxAngle: number): Vector3 {
-  const right = new Vector3().crossVectors(direction, WORLD_UP);
-  const elevation = Math.atan2(direction.y, right.length());
-  const step =
-    radians > 0
-      ? MathUtils.clamp(maxAngle - elevation, 0, radians)
-      : MathUtils.clamp(-maxAngle - elevation, radians, 0);
-  if (step === 0 || right.length() < EPSILON) return direction.clone();
-  return direction.clone().applyAxisAngle(right.normalize(), step).normalize();
-}
-
 /**
  * Axis for "turn left": world up when upright, so turns hold their climb angle, blending to the
  * suit's own up when vertical or inverted, where world up would feel wrong.

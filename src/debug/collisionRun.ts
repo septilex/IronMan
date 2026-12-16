@@ -36,7 +36,7 @@ export function midtownStart() {
 }
 
 export class CollisionRun {
-  readonly boost: InputState = { held: new Set(['KeyB']), pressed: new Set(), mouseDx: 0, mouseDy: 0 };
+  readonly boost: InputState = { held: new Set(['KeyW','KeyB']), pressed: new Set(), mouseDx: 0, mouseDy: 0 };
   private readonly ticks: number[] = [];
   private readonly frames: number[] = [];
   private stopped = false;

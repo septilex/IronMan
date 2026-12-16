@@ -17,6 +17,8 @@ const settings = suitTuning.animation;
 const defaults = { ...settings };
 const { root, animation, stats } = createSuit();
 const idle = createSuitState(new Vector3());
+/** The version 8 drift, kept behind a switch along with its poses. */
+const strafing = { ...tuning, controls: { ...tuning.controls, strafe: true } };
 
 function controls(held: string[] = [], pressed: string[] = []): InputState {
   return { held: new Set(held), pressed: new Set(pressed), mouseDx: 0, mouseDy: 0 };
@@ -199,7 +201,7 @@ it('springs from real forward motion through rest into reverse without snapping 
     for (const [key,frames] of [['KeyW',90],['',140],['KeyS',150],['',160]] as const) {
       const input = controls(key ? [key] : []);
       for (let i=1; i<=frames; i++) {
-        state = stepSuit(state,input,tuning,world,TICK_DT);
+        state = stepSuit(state,input,strafing,world,TICK_DT);
         root.quaternion.copy(state.orientation);
         advance(state,TICK_DT,input);
         warnings += animation.limits.hits.size;
@@ -239,7 +241,7 @@ async function flyHover(route: [string[],number][], watch: (keys: string[], tick
     for (const [keys,frames] of route) {
       for (let tick=1; tick<=frames; tick++) {
         const input = controls(keys);
-        state = stepSuit(state,input,tuning,world,TICK_DT);
+        state = stepSuit(state,input,strafing,world,TICK_DT);
         root.quaternion.copy(state.orientation);
         advance(state,TICK_DT,input);
         root.updateMatrixWorld(true);
@@ -380,7 +382,7 @@ it('selects locomotion, speed bands, braking and contact poses from flight state
 
 /** Run ground keys through the real controller, starting on open ground. */
 async function onGround(start: Partial<SuitState>, route: [string[],number][],
-                        watch: (state: SuitState, keys: string[], tick: number)=>void) {
+                        watch: (state: SuitState, keys: string[], tick: number)=>void, feel = tuning) {
   const world = await createCollisionWorld(tuning,[]);
   let state: SuitState = { ...createSuitState(new Vector3()), ...start };
   for (let i=0; i<60; i++) advance(idle,TICK_DT);
@@ -388,7 +390,7 @@ async function onGround(start: Partial<SuitState>, route: [string[],number][],
     for (const [keys,frames] of route) {
       for (let tick=1; tick<=frames; tick++) {
         const input = controls(keys,tick === 1 ? keys : []);
-        state = stepSuit(state,input,tuning,world,TICK_DT);
+        state = stepSuit(state,input,feel,world,TICK_DT);
         root.position.copy(state.position);
         root.quaternion.copy(state.orientation);
         advance(state,TICK_DT,input);
@@ -426,7 +428,7 @@ it.each([
     if (held.length === 2 && held[0] === 'KeyW' || held[0] === 'KeyS') {
       together += Math.sign((forward('leftElbow')-forward('rightElbow'))*(forward('leftShin')-forward('rightShin')));
     }
-  });
+  },strafing);
   slips.sort((a,b) => a-b);
   expect(slips.length).toBeGreaterThan(20);
   expect(slips[Math.floor(slips.length/2)]!).toBeLessThan(0.15);
@@ -440,7 +442,7 @@ it('takes a hard landing on one foot, one knee and one fist, then stands without
   const v = new Vector3();
   const at = (name: string) => root.getObjectByName(name)!.getWorldPosition(v).clone();
   let foot: Vector3 | null = null, slide = 0, warnings = 0, age = 0, checked = false;
-  await onGround({ position: new Vector3(0,21,0), mode: 'Hover' },[[['KeyC','ShiftLeft'],180]],state => {
+  await onGround({ position: new Vector3(0,1.3,0), mode: 'Hover', velocity: new Vector3(0,-22,0) },[[[],140]],state => {
     warnings += animation.limits.hits.size;
     if (state.mode !== 'Grounded') return;
     age = state.modeTime;
@@ -476,7 +478,7 @@ it('never snaps or hits a limit through random running, stopping, hopping and la
   let seed = 977, warnings = '', step = 0, worst = '';
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
   const route: [string[],number][] = Array.from({length:160},() => [
-    ['KeyW','KeyA','KeyS','KeyD','ShiftLeft','Space','KeyC'].filter(key => random() < (key === 'Space' ? 0.12 : 0.4)),
+    ['KeyW','KeyA','KeyS','KeyD','ShiftLeft','Space'].filter(key => random() < (key === 'Space' ? 0.12 : 0.4)),
     5+Math.floor(random()*50)]);
   const bones = ['hips','spine','neck','leftThigh','rightThigh','leftShin','rightShin','leftUpperArm','rightUpperArm']
     .map(name => root.getObjectByName(name)!);
@@ -492,7 +494,7 @@ it('never snaps or hits a limit through random running, stopping, hopping and la
       previous[i]!.copy(bone.quaternion);
     });
     started = true;
-  });
+  },strafing);
   expect(modes).toContain('Grounded');
   expect(modes).toContain('Landing');
   expect(warnings).toBe('');
@@ -719,8 +721,8 @@ it('keeps braking palms forward/down and restores the original finish after a li
 
 it('produces byte-identical flight states with visual animation on and off', async () => {
   const route: [number, string[]][] = [
-    [1, ['Space']], [89, []], [40, ['KeyD']], [40, ['KeyA', 'KeyW']], [120, ['KeyW', 'ShiftLeft']], [30, ['KeyB', 'ArrowRight']],
-    [120, ['KeyB']], [24, ['KeyQ']], [60, ['KeyB']], [80, ['KeyS']],
+    [1, ['Space']], [89, []], [40, ['KeyD']], [40, ['KeyA', 'KeyW']], [120, ['KeyW', 'ShiftLeft']], [30, ['KeyW', 'KeyB', 'ArrowRight']],
+    [120, ['KeyW', 'KeyB']], [100, ['KeyS']], [60, ['KeyW', 'KeyB']], [80, []],
   ];
   async function replay(enabled: boolean) {
     const world = await createCollisionWorld(tuning);

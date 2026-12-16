@@ -4,7 +4,6 @@ import { createForegroundLens } from './camera/foreground';
 import { Input } from './core/input';
 import { createLoop, TICK_DT } from './core/loop';
 import { createTuningPanel, Readout } from './debug/panel';
-import { Reticle } from './debug/reticle';
 import { BoostEffects } from './flight/boostEffects';
 import { LandingDust } from './flight/landingDust';
 import { createCollisionWorld } from './flight/collision';
@@ -26,16 +25,18 @@ import { preloadTextures } from './core/preload';
 import { releaseBuffer, releaseGeometry } from './core/release';
 import { Route } from './debug/route';
 import { FrameTiming } from './debug/frameTiming';
+import { Menu } from './debug/menu';
 
 const SKY_COLOR = '#a9c4dc';
 
 function describeMode(suit: SuitState): string {
   if (suit.mode !== 'Flight') return suit.mode;
-  return `Flight (${bandOf(suit.velocity.length(), tuning.speed)})`;
+  if (suit.manoeuvre?.kind === 'u-turn') return 'Flight (U-turn)';
+  return `Flight (${bandOf(suit.velocity.length(), tuning.speed) === 'boost' ? 'boost' : 'fast'})`;
 }
 
 const loading = loadingScreen();
-async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): Promise<void> {
+async function start(readoutElement: HTMLElement): Promise<void> {
   const { progress } = loading;
   const params = new URLSearchParams(location.search);
   const pass = Number(params.get('route'));
@@ -100,28 +101,30 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
 
   await progress('Interface');
   const readout = new Readout(readoutElement);
-  const reticle = new Reticle(reticleElement);
   const panel = createTuningPanel(tuning, PHYSICS_VERSION, rebuild);
   if (island) panel.close();
 
   let suit = run ? midtownStart() : createSuitState(new THREE.Vector3(TOWER.x, TOWER.height, TOWER.z));
   let previousSuit = suit;
   const rig = new ChaseRig(camera, tuning, suit);
-  const aim = new THREE.Vector3();
 
   let startup = '';
+  let menu: Menu | undefined;
   let mapStats: ReturnType<typeof islandReadout> | undefined;
   const callbacks = {
     tick() {
       previousSuit = suit;
-      const controls = run?.running ? run.boost : input.sample();
+      const keys = input.sample();
+      if (menu?.paused) return;
+      const controls = run?.running ? run.boost : keys;
       suit = route ? route.tick(suit,queries.measured) : stepSuit(suit, controls, tuning, queries.measured, TICK_DT);
       mapStats?.tick(queries.ms);
       run?.tick(queries.ms,suit);
       animation.tick(suit, controls, TICK_DT);
       rig.tick(suit, TICK_DT, animation.gait.impact, controls);
     },
-    render(alpha: number, frameSeconds: number) {
+    render(fraction: number, frameSeconds: number) {
+      const alpha = menu?.paused ? 1 : fraction; // hold still between ticks
       suitMesh.position.lerpVectors(previousSuit.position, suit.position, alpha);
       renderer.info.reset();
       stream?.update(suitMesh.position,suit.velocity,!!startup);
@@ -131,8 +134,6 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
       dust.render(suit);
       rig.render(suitMesh.position, alpha);
       frameSuit(rig.suitZoom);
-      aim.lerpVectors(previousSuit.aim, suit.aim, alpha).normalize();
-      reticle.update(camera, aim, suit.mode === 'Flight');
       illuminate(suit);
       draw();
       if (!startup) return;
@@ -180,7 +181,8 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
   await progress('Presenting first frame');
   callbacks.render(0,0);
   await progress('Finalizing',1,1);
-  const input = new Input(renderer.domElement);
+  const input = new Input(renderer.domElement, tuning.controls);
+  if (!run && !route) menu = new Menu(renderer.domElement);
   startup = loading.finish();
   mapStats?.ready(startup);
   if (stream) {
@@ -207,12 +209,11 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
 }
 
 const readoutElement = document.getElementById('readout');
-const reticleElement = document.getElementById('reticle');
-if (!readoutElement || !reticleElement) {
+if (!readoutElement) {
   throw new Error('#readout or #reticle is missing from index.html');
 }
 
-start(readoutElement, reticleElement).catch((error: unknown) => {
+start(readoutElement).catch((error: unknown) => {
   loading.finish();
   console.error(error);
   readoutElement.textContent = `Could not start: ${String(error)}`;

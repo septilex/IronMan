@@ -14,6 +14,11 @@ Browser flight game prototype. Read `DECISIONS.md` first; it is the source of tr
 - Run `npm run typecheck` and `npm test` before saying a milestone is done.
 - When you change how flight feels, bump `PHYSICS_VERSION` in `src/flight/tuning.ts` and note why in `CHANGELOG.md`.
 
+## Keys
+W fly forward at Fast · A/D turn · S U-turn · B boost (hold) · release W A S D to stop and hover ·
+Space up / jump · Shift down / crouch · arrows or mouse orbit the camera · Esc pause. Nothing else is bound.
+Full table in `DECISIONS.md`. Keep it, this list and `src/debug/menu.ts` in step.
+
 ## Layout
 ```
 src/
@@ -23,10 +28,12 @@ src/
   world/testWorld.ts grid, boxes, tower
   flight/tuning.ts   all constants + PHYSICS_VERSION
   flight/state.ts    state machine
-  flight/controller.ts  hover + flight models, speed bands, manoeuvres
+  flight/controller.ts  hover + flight models, speed bands
+  flight/manoeuvres.ts  barrel roll, U-turn, stop
   flight/collision.ts   Rapier world, swept capsule, landing probes
   camera/rig.ts      follow camera
   debug/panel.ts     lil-gui + on-screen readout
+  debug/menu.ts      key list and pause
 test/
   flight.test.ts
 ```

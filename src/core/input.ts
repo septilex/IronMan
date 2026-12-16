@@ -10,10 +10,10 @@ export interface InputState {
 }
 
 /** The only keys the game listens to. Ctrl must never be added: Ctrl+W closes the tab. */
-const GAME_KEYS: ReadonlySet<string> = new Set([
+export const GAME_KEYS: ReadonlySet<string> = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'Space', 'KeyC', 'KeyB', 'KeyQ', 'KeyR',
+  'Space', 'KeyB',
   'ShiftLeft', 'ShiftRight',
 ]);
 
@@ -33,7 +33,7 @@ export class Input {
   private mouseDx = 0;
   private mouseDy = 0;
 
-  constructor(private readonly canvas: HTMLElement) {
+  constructor(private readonly canvas: HTMLElement, private readonly controls: { mouseLook: boolean }) {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', (e) => this.held.delete(e.code));
     window.addEventListener('blur', () => this.clear());
@@ -88,6 +88,7 @@ export class Input {
     if (this.locked) return;
     // Take focus back from the debug panel so keys fly again.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    if (!this.controls.mouseLook) return; // the mouse has nothing to do, so leave it free
     try {
       await this.canvas.requestPointerLock();
     } catch {

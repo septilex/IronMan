@@ -1,15 +1,15 @@
 import { MathUtils, Quaternion, Vector3 } from 'three/webgpu';
 import { axis, type InputState } from '../core/input';
 import {
-  aimError, approach, blend, clampToCone, fromRotationVector, headingOf, integrateOrientation,
-  noseOf, rightOf, rollToLevel, rotationBetween, steerVelocity, tilt, toLocal, turnAxis, upOf,
-  valueAtSpeed, withSpeed, WORLD_UP,
+  approach, blend, fromRotationVector, headingOf, integrateOrientation, noseOf, rollToLevel, rotationBetween,
+  steerVelocity, toLocal, turnAxis, upOf, valueAtSpeed, withSpeed, WORLD_UP,
 } from './math';
-import { advanceMove, advanceRoll, commands } from './manoeuvres';
+import { advanceRoll, advanceStop, advanceUTurn, commands, steeringFrame } from './manoeuvres';
 import type { CollisionWorld } from './collision';
 import type { FlightMode, SuitState } from './state';
 import type { BandValues, Tuning } from './tuning';
 
+export { steeringFrame };
 export type Band = keyof BandValues;
 
 const { degToRad } = MathUtils;
@@ -30,13 +30,15 @@ export function stepSuit(
   const current: SuitState =
     mode === suit.mode
       ? { ...suit, modeTime: suit.modeTime + dt }
-      : { ...suit, mode, modeTime: 0, bank: 0, aimOnNose: false };
+      : { ...suit, mode, modeTime: 0, bank: 0 };
 
-  const braking = input.held.has('KeyS') && (mode === 'Flight' || suit.brakeTime > 0);
+  const braking = mode === 'Flight' && !steering(input);
   current.brakeTime = braking ? suit.brakeTime + dt : 0;
   const moved = mode === 'Flight'
     ? stepFlight(commands(current, input, tuning.manoeuvres), input, tuning, dt)
     : stepUpright(current, input, tuning, height, dt);
+  moved.uTurnCooldown = current.manoeuvre?.kind === 'u-turn'
+    ? tuning.uTurn.cooldown : Math.max(0, suit.uTurnCooldown - dt);
   const result = collisions.move(moved, tuning, dt);
   if (result.mode !== 'Flight') {
     const touchdown = result.mode === 'Grounded' ? result.touchdown : null;
@@ -47,7 +49,7 @@ export function stepSuit(
   if (result.manoeuvre?.kind !== 'roll' && !result.velocity.equals(moved.velocity)) {
     result.manoeuvre = null;
   }
-  const held = input.held.has('KeyB') && !braking && moved.manoeuvre?.kind !== 'stop';
+  const held = input.held.has('KeyB') && !braking;
   const boost = held && !suit.boost?.held
     ? { held, age: 0 }
     : suit.boost && { held, age: suit.boost.age + dt };
@@ -57,24 +59,22 @@ export function stepSuit(
 function nextMode(suit: SuitState, input: InputState, tuning: Tuning, height: number): FlightMode {
   const { held, pressed } = input;
   const { startHeight } = tuning.landing;
-  const land = height <= startHeight && !held.has('Space') && !dropping(input) &&
-    (held.has('KeyC') || suit.velocity.y < 0);
+  const fly = steering(input) && !tuning.controls.strafe;
+  const land = height <= startHeight && !held.has('Space') && (shiftHeld(input) || suit.velocity.y < 0);
   switch (suit.mode) {
     case 'Grounded':
       return pressed.has('Space') ? 'Takeoff' : 'Grounded';
     case 'Takeoff':
       return suit.modeTime >= tuning.takeoff.duration ? 'Hover' : 'Takeoff';
     case 'Hover':
-      if (held.has('KeyW') && shiftHeld(input) && !held.has('KeyS')) return 'Flight';
+      if (fly) return 'Flight';
       return land ? 'Landing' : 'Hover';
-    case 'Flight': {
-      const move = suit.manoeuvre?.kind;
-      if (held.has('KeyS') || move === 'stop' || move === 'reverse') return 'Flight';
+    case 'Flight':
+      if (steering(input) || (suit.manoeuvre && suit.manoeuvre.kind !== 'roll')) return 'Flight';
       if (suit.velocity.length() > tuning.hover.maxSpeed) return 'Flight';
-      if (land) return 'Landing';
-      return throttleBand(input) === undefined ? 'Hover' : 'Flight';
-    }
+      return land ? 'Landing' : 'Hover';
     case 'Landing':
+      if (fly) return 'Flight';
       // Drifting off a roof edge or commanding a climb cancels the descent.
       return held.has('Space') || height > startHeight ? 'Hover' : 'Landing';
     case 'Impact':
@@ -82,7 +82,23 @@ function nextMode(suit: SuitState, input: InputState, tuning: Tuning, height: nu
   }
 }
 
-/** Grounded, Takeoff, Hover, Landing and Impact: body upright, aim is where the player looks. */
+/** What the direction keys ask for while upright, in heading axes, and the turn: +1 is left. */
+function groundKeys(suit: SuitState, input: InputState, tuning: Tuning) {
+  const { held } = input;
+  const none = { wanted: new Vector3(), turn: 0, run: false };
+  if (suit.mode === 'Impact' || recovering(suit, tuning)) return none;
+  if (tuning.controls.strafe) {
+    const wanted = new Vector3(axis(input, 'KeyD', 'KeyA'), 0, axis(input, 'KeyS', 'KeyW')).clampLength(0, 1);
+    return { wanted, turn: 0, run: shiftHeld(input) && wanted.z <= 0 };
+  }
+  // Shift crouches on the ground.
+  if (suit.mode === 'Grounded' && shiftHeld(input)) return none;
+  const ahead = held.has('KeyW') || held.has('KeyA') || held.has('KeyD');
+  const back = held.has('KeyS') && suit.mode === 'Grounded';
+  return { wanted: new Vector3(0, 0, ahead ? -1 : Number(back)), turn: axis(input, 'KeyA', 'KeyD'), run: ahead };
+}
+
+/** Grounded, Takeoff, Hover, Landing and Impact: body upright, aim is a level heading. */
 function stepUpright(
   suit: SuitState,
   input: InputState,
@@ -91,23 +107,17 @@ function stepUpright(
   dt: number,
 ): SuitState {
   const { hover, takeoff, landing } = tuning;
-  const aim = lookAround(suit, input, tuning);
+  // Velocity the player wants, in heading axes, as a fraction of the top speed.
+  const { wanted, turn, run } = groundKeys(suit, input, tuning);
+  const aim = level(suit).applyAxisAngle(WORLD_UP, turn * degToRad(tuning.ground.turnRate) * dt).normalize();
   const heading = headingOf(aim);
-
-  // Velocity the player wants, in heading axes, as a fraction of hover speed.
-  const steerable = suit.mode !== 'Impact' && !recovering(suit, tuning);
-  const forward = suit.brakeTime > 0 ? 0 : axis(input, 'KeyS', 'KeyW');
-  const wanted = steerable
-    ? new Vector3(axis(input, 'KeyD', 'KeyA'), 0, forward).clampLength(0, 1)
-    : new Vector3();
 
   let climb = 0;
   let climbResponse = hover.velocityResponse;
   if (suit.mode === 'Hover') {
     const bob = Math.sin(2 * Math.PI * hover.bobFrequency * suit.modeTime) * hover.bobSpeed;
-    climb = dropping(input)
-      ? -landing.dropSpeed
-      : axis(input, 'Space', 'KeyC') * hover.climbSpeed + bob * (1 - wanted.length());
+    const lift = Number(input.held.has('Space')) - Number(shiftHeld(input));
+    climb = lift * hover.climbSpeed + bob * (1 - wanted.length());
   } else if (suit.mode === 'Takeoff') {
     climb = takeoff.climbSpeed;
     climbResponse = takeoff.response;
@@ -123,7 +133,7 @@ function stepUpright(
   const velocity = new Vector3();
   let lean = new Quaternion();
   if (suit.mode === 'Grounded') {
-    velocity.copy(stepGround(suit, wanted, heading, shiftHeld(input), tuning, dt));
+    velocity.copy(stepGround(suit, wanted, heading, run, tuning, dt));
   } else {
     const target = wanted.clone().multiplyScalar(hover.maxSpeed).applyQuaternion(heading);
     const follow = blend(hover.velocityResponse, dt);
@@ -168,10 +178,9 @@ export function recovering(suit: SuitState, { landing }: Tuning): boolean {
 
 /** Walking and running carry momentum: feet can only change speed so fast. */
 function stepGround(
-  suit: SuitState, wanted: Vector3, heading: Quaternion, shift: boolean, tuning: Tuning, dt: number,
+  suit: SuitState, wanted: Vector3, heading: Quaternion, run: boolean, tuning: Tuning, dt: number,
 ): Vector3 {
   const { ground, landing } = tuning;
-  const run = shift && wanted.z <= 0;
   const target = wanted.clone().multiplyScalar(run ? ground.runSpeed : ground.walkSpeed).applyQuaternion(heading);
   const current = suit.velocity.clone().setY(0);
   const moving = wanted.lengthSq() > 0;
@@ -185,46 +194,36 @@ function stepGround(
 
 function stepFlight(suit: SuitState, input: InputState, tuning: Tuning, dt: number): SuitState {
   const move = suit.manoeuvre;
-  if (move && move.kind !== 'roll') return advanceMove(suit, move, tuning.manoeuvres, dt);
+  if (move?.kind === 'stop') return advanceStop(suit, move, tuning.manoeuvres, dt);
+  if (move?.kind === 'u-turn') {
+    return advanceUTurn(suit, move, steering(input) ? throttle(move.speed, 0, input, tuning, dt) : move.speed, tuning.uTurn, dt);
+  }
   const spin = move ? advanceRoll(move, tuning.manoeuvres, dt) : null;
-  const { speed: bands, roll, steering } = tuning;
+  const { speed: bands, roll, steering: helm } = tuning;
   const frame = steeringFrame(suit);
   const speed = suit.velocity.length();
   const maxRate = degToRad(valueAtSpeed(speed, bands, tuning.turnRate));
+  const turn = axis(input, 'KeyA', 'KeyD');
 
-  // --- Where to point ---
-  const keyTurn = axis(input, 'KeyA', 'KeyD');
-  const assist = axis(input, 'Space', 'KeyC');
-  const mouse = input.mouseDx !== 0 || input.mouseDy !== 0;
-  const onNose = keyTurn !== 0 || (suit.aimOnNose && !mouse && assist === 0);
-  const aim = moveReticle(onNose ? noseOf(frame) : suit.aim, frame, input, assist, tuning, dt);
-
-  // While A or D holds the reticle on the nose, mouse movement goes straight into the turn rate.
-  const error = aimError(frame, aim);
-  const gain = keyTurn !== 0 ? 1 / dt : steering.aimGain;
-  const towardsAim = new Vector3(error.pitch, error.turn, 0)
-    .multiplyScalar(gain)
-    .clampLength(0, maxRate);
+  // The nose finds its own pitch: up on Space, down on Shift, level otherwise.
+  const ahead = noseOf(frame);
+  const climb = (Number(input.held.has('Space')) - Number(shiftHeld(input))) * degToRad(helm.climbAngle);
+  const pitchRate = MathUtils.clamp(
+    (climb - Math.asin(MathUtils.clamp(ahead.y, -1, 1))) * helm.pitchGain,
+    -degToRad(helm.pitchRate), degToRad(helm.pitchRate),
+  );
+  const across = new Vector3().crossVectors(ahead, WORLD_UP);
+  if (across.length() < MIN_HEADING_LENGTH) across.set(1, 0, 0).applyQuaternion(frame);
 
   // --- Turn rates, in body axes ---
-  const turnRate = towardsAim.y + keyTurn * maxRate;
-  const rates = new Vector3(towardsAim.x, towardsAim.y, 0)
-    .addScaledVector(toLocal(turnAxis(frame), frame), keyTurn * maxRate)
-    .clampLength(0, maxRate);
-
-  // Pitching hard switches levelling off, so loops stay clean.
+  const rates = toLocal(turnAxis(frame), frame).multiplyScalar(turn * maxRate)
+    .addScaledVector(toLocal(across.normalize(), frame), pitchRate);
   const maxRoll = degToRad(roll.rate);
-  const hardestPull = Math.min(maxRate, degToRad(steering.maxAimAngle) * steering.aimGain);
-  const calm = 1 - Math.min(Math.abs(towardsAim.x) / hardestPull, 1);
-  rates.z += MathUtils.clamp(rollToLevel(frame) * roll.levelGain, -maxRoll, maxRoll) * calm;
+  rates.z += MathUtils.clamp(rollToLevel(frame) * roll.levelGain, -maxRoll, maxRoll);
 
-  const angularVelocity = suit.angularVelocity.clone().lerp(rates, blend(steering.rateResponse, dt));
+  const angularVelocity = suit.angularVelocity.clone().lerp(rates, blend(helm.rateResponse, dt));
   const turned = integrateOrientation(frame, angularVelocity, dt);
-  const bank = MathUtils.lerp(
-    suit.bank,
-    MathUtils.clamp(turnRate / maxRate, -1, 1) * degToRad(roll.maxBank),
-    blend(roll.bankResponse, dt),
-  );
+  const bank = MathUtils.lerp(suit.bank, turn * degToRad(roll.maxBank), blend(roll.bankResponse, dt));
 
   // --- Velocity ---
   const nose = noseOf(turned);
@@ -233,8 +232,7 @@ function stepFlight(suit: SuitState, input: InputState, tuning: Tuning, dt: numb
 
   return {
     ...suit,
-    aim: onNose ? nose : aim,
-    aimOnNose: onNose,
+    aim: nose,
     velocity: withSpeed(steered, nextSpeed(steered, input, tuning, dt), nose),
     manoeuvre: spin,
     angularVelocity,
@@ -243,29 +241,22 @@ function stepFlight(suit: SuitState, input: InputState, tuning: Tuning, dt: numb
   };
 }
 
-/** Speed after one tick of throttle, brake or coasting. */
+/** Speed after one tick, including what a steep dive adds. */
 function nextSpeed(velocity: Vector3, input: InputState, tuning: Tuning, dt: number): number {
   const { slowing, dive } = tuning;
   const speed = velocity.length();
-  if (input.held.has('KeyS')) return approach(speed, 0, slowing.brake * dt);
+  if (!steering(input)) return approach(speed, 0, slowing.brake * dt);
   const down = speed > 0 ? -velocity.y / speed : 0;
-  const gravity = dive.gravity * MathUtils.smoothstep(down, Math.sin(degToRad(dive.startAngle)), 1);
-  const band = throttleBand(input);
-  if (band === undefined) return speed * (1 - blend(slowing.coastDrag, dt)) + gravity * dt;
-
-  // Thrust stops at the tuned band. Only gravity can add speed above it.
-  const target = tuning.speed[band];
-  if (speed < target) return approach(speed, target, tuning.accel[band] * dt) + gravity * dt;
-  const limit = target + gravity * dive.gainTime;
-  return approach(speed, limit, (speed < limit ? gravity : slowing.bandDrop) * dt);
+  return throttle(speed, dive.gravity * MathUtils.smoothstep(down, Math.sin(degToRad(dive.startAngle)), 1), input, tuning, dt);
 }
 
-/** The band the player is asking for, or undefined when off the throttle. */
-function throttleBand(input: InputState): Band | undefined {
-  if (input.held.has('KeyB')) return 'boost';
-  if (shiftHeld(input)) return 'fast';
-  if (input.held.has('KeyW')) return 'cruise';
-  return undefined;
+/** Fast, or Boost on B. Thrust stops at the band. Only gravity can add speed above it. */
+function throttle(speed: number, gravity: number, input: InputState, tuning: Tuning, dt: number): number {
+  const band = input.held.has('KeyB') ? 'boost' : 'fast';
+  const target = tuning.speed[band];
+  if (speed < target) return approach(speed, target, tuning.accel[band] * dt) + gravity * dt;
+  const limit = target + gravity * tuning.dive.gainTime;
+  return approach(speed, limit, (speed < limit ? gravity : tuning.slowing.bandDrop) * dt);
 }
 
 /** The band a speed falls in, for display. */
@@ -275,65 +266,23 @@ export function bandOf(speed: number, bands: BandValues): Band {
   return 'cruise';
 }
 
-/** Strip the visual bank and assisted roll before computing the next steering input. */
-export function steeringFrame(suit: SuitState): Quaternion {
-  const spin = suit.manoeuvre?.kind === 'roll' ? suit.manoeuvre.angle : 0;
-  return suit.orientation.clone().multiply(new Quaternion().setFromAxisAngle(BODY_Z, -suit.bank - spin));
-}
-
-/** Mouse, Space and C move the reticle, which can only lead the nose by so much. */
-function moveReticle(
-  aim: Vector3,
-  frame: Quaternion,
-  input: InputState,
-  assist: number,
-  tuning: Tuning,
-  dt: number,
-): Vector3 {
-  const { steering } = tuning;
-  const perPixel = degToRad(tuning.controls.mouseSensitivity);
-  const nose = noseOf(frame);
-  // Entering Flight the aim may already be further out; let it close in rather than jump.
-  const limit = Math.max(degToRad(steering.maxAimAngle), nose.angleTo(aim));
-  const moved = aim
-    .clone()
-    .applyAxisAngle(turnAxis(frame), -input.mouseDx * perPixel)
-    .applyAxisAngle(rightOf(frame), -input.mouseDy * perPixel)
-    .normalize();
-  const assisted = tilt(
-    moved,
-    assist * degToRad(steering.assistRate) * dt,
-    degToRad(steering.assistMaxAngle),
-  );
-  return clampToCone(assisted, nose, limit);
-}
-
-/** Free look for every upright mode: turns about world up, tilt clamped short of vertical. */
-function lookAround(suit: SuitState, input: InputState, tuning: Tuning): Vector3 {
-  const { controls } = tuning;
-  const perPixel = degToRad(controls.mouseSensitivity);
-  const turn = -input.mouseDx * perPixel;
-  const raise = -input.mouseDy * perPixel;
-
+/** His heading as a flat unit vector, whatever attitude he arrives in. */
+function level(suit: SuitState): Vector3 {
   const flat = new Vector3(suit.aim.x, 0, suit.aim.z);
   if (flat.length() < MIN_HEADING_LENGTH) {
     // Coming out of vertical flight the aim has no heading, so take it from the body.
     flat.copy(upOf(suit.orientation)).multiplyScalar(-Math.sign(suit.aim.y)).setY(0);
   }
   if (flat.length() < MIN_HEADING_LENGTH) flat.set(0, 0, -1);
-  flat.normalize().applyAxisAngle(WORLD_UP, turn);
-
-  const limit = degToRad(controls.maxLookPitch);
-  const elevation = Math.asin(MathUtils.clamp(suit.aim.y, -1, 1)) + raise;
-  const clamped = MathUtils.clamp(elevation, -limit, limit);
-  return flat.multiplyScalar(Math.cos(clamped)).setY(Math.sin(clamped)).normalize();
+  return flat.normalize();
 }
 
-/** Shift + C: fall on purpose. With W it stays the take-off to Flight. */
-function dropping(input: InputState): boolean {
-  return shiftHeld(input) && input.held.has('KeyC') && !input.held.has('KeyW') && !input.held.has('Space');
+/** Any of W, A, S or D: the keys that fly. */
+function steering({ held }: InputState): boolean {
+  return held.has('KeyW') || held.has('KeyA') || held.has('KeyS') || held.has('KeyD');
 }
 
-function shiftHeld(input: InputState): boolean {
-  return input.held.has('ShiftLeft') || input.held.has('ShiftRight');
+/** Down in the air, crouch on the ground. */
+export function shiftHeld({ held }: InputState): boolean {
+  return held.has('ShiftLeft') || held.has('ShiftRight');
 }

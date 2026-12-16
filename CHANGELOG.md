@@ -2,6 +2,16 @@
 
 One entry per `PHYSICS_VERSION` (see `src/flight/tuning.ts`).
 
+## 9 (Keyboard flies, mouse looks)
+New control scheme, asked for after playtesting. Any of W, A, S, D flies at Fast, with the same run-up
+W + Shift had, and letting go of all four plays the stop. The Cruise band is gone from play. A and D turn and
+bank while the camera swings 25 degrees out. S is a U-turn: a wind-up, one full roll while he turns about
+over 0.9 s, then a sprung recovery, replacing the old Q reversal. He slows to 45% halfway round to keep it tight.
+Space climbs and Shift descends, and the nose finds its own pitch. B is Boost, at the same speed as before.
+The mouse no longer steers and the reticle is gone: mouse and arrows both orbit the camera, which returns by
+itself. With no mouse pitch there are no loops any more. On the ground W builds from a walk to a run, A and D
+turn, Shift crouches. Shift + C's hard drop has no key now. The old drift is kept behind `strafe`, unused.
+
 ## 8 (WASD moves, arrows look)
 WASD is now the only movement cluster. In Flight, A/D turn and bank instead of holding a roll;
 double-tap still barrel rolls, and now also carries him a little that way. The arrow keys no
