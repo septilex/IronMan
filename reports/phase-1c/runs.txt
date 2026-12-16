@@ -1,0 +1,36 @@
+
+state    Flight (cruise)
+speed    30.8 m/s
+altitude 300.0 m
+fps      144
+renderer WebGPU
+draws    49
+tris     107,500
+suit     19 draws / 79,804 tris
+layers   base Cruise 100%
+￼
+[{"pass":1,"startup":"Ready 4086 ms | gap 224.7 ms (Player model) | peak JS 201.4 MiB | map ready 2015 ms, gap 64.9 ms","hidden":false,"contacts":0,"metres":46021.85,"size":[1920,1080],"frames":20357,"fps":141.53,"worst":69.5,"at":37.33,"over33":1,"p99":13.9,"tileCount":1038,"tile95":88.9,"minimum":786.96,"late":0,"holes":0,"failures":0,"peakCalls":332,"peakTris":580234,"peakHeap":269.09,"gpu":230.61,"heapPlusGPU":497.16,"nearMiB":4.98,"attachMs":2.5,"uploaded":308400,"queryMax":3.8},{"pass":2,"startup":"Ready 3617 ms | gap 255.2 ms (Player model) | peak JS 287.2 MiB | map ready 1999 ms, gap 45.9 ms","hidden":false,"contacts":0,"metres":46021.85,"size":[1920,1080],"frames":20468,"fps":142.3,"worst":34.7,"at":14341.33,"over33":1,"p99":13.8,"tileCount":1038,"tile95":84.3,"minimum":786.97,"late":0,"holes":0,"failures":0,"peakCalls":332,"peakTris":580234,"peakHeap":276.23,"gpu":230.62,"heapPlusGPU":504.13,"nearMiB":4.98,"attachMs":2.4,"uploaded":308400,"queryMax":1.2},{"pass":3,"startup":"Ready 3546 ms | gap 163.9 ms (Player model) | peak JS 278.7 MiB | map ready 1939 ms, gap 48.0 ms","hidden":false,"contacts":0,"metres":46021.85,"size":[1920,1080],"frames":20509,"fps":142.59,"worst":20.9,"at":9888,"over33":0,"p99":10.6,"tileCount":1038,"tile95":81.6,"minimum":788.57,"late":0,"holes":0,"failures":0,"peakCalls":332,"peakTris":580234,"peakHeap":271,"gpu":230.62,"heapPlusGPU":499.1,"nearMiB":4.98,"attachMs":2.3,"uploaded":308400,"queryMax":0.8}]
+￼
+▸Tuning
+Ready 3546 ms | gap 163.9 ms (Player model) | peak JS 278.7 MiB | map ready 1939 ms, gap 48.0 ms
+MANHATTAN   /   1c    STREAMING
+Near / failed  58 / 0
+Loaded tiles   866 / 866
+Buildings      44,437 + tower
+Static solids  134279 incl. tower + ground
+Collider IDs   44437 + tower
+Rapier queries 0.5000 ms/tick
+Query index    46.3 ms startup
+Handle buffer  1.02 MiB
+Draws / tris   49 / 107,500
+Geometry       20.2 MiB buffers
+JS heap        241.2 MiB
+Worst frame    20.9 ms gameplay
+From origin    301.0 m (3D)
+Tile           0, 0
+￼
+￼
+ · NYC Open Data
+Near tiles 
+￼
+Worst 20.9 ms · prior JS 13.5 ms · heap Δ 0.0 MiB · longest task 0 ms

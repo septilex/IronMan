@@ -1,0 +1,34 @@
+
+state    Grounded
+speed    0.0 m/s
+altitude 300.0 m
+fps      130
+renderer WebGPU
+draws    229
+tris     390,274
+suit     19 draws / 79,804 tris
+layers   base Idle 100%
+￼
+▸Tuning
+Ready 3091 ms | gap 155.7 ms (Player model) | peak JS 459.9 MiB | map ready 1851 ms, gap 52.2 ms
+MANHATTAN   /   1c    STREAMING
+Near / failed  44 / 0
+Loaded tiles   866 / 866
+Buildings      44,437 + tower
+Static solids  134279 incl. tower + ground
+Collider IDs   44437 + tower
+Rapier queries 0.1867 ms/tick
+Query index    50.5 ms startup
+Handle buffer  1.02 MiB
+Draws / tris   229 / 390,274
+Geometry       20.2 MiB buffers
+JS heap        434.1 MiB
+Worst frame    14.0 ms gameplay
+From origin    301.0 m (3D)
+Tile           0, 0
+￼
+￼
+ · NYC Open Data
+Near tiles 
+￼
+Worst 14.0 ms · prior JS 7.2 ms · heap Δ 0.0 MiB · longest task 0 ms

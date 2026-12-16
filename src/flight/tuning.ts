@@ -7,6 +7,12 @@ export const PHYSICS_VERSION = 8;
  * second: 5 means about 63% of the gap is gone after 1/5 s. Higher is snappier.
  */
 export const tuning = {
+  streaming: {
+    radius: 768, leadSeconds: 2, maxLead: 640, retention: 256, replanDistance: 16,
+    readyDistance: 256, uploadsPerFrame: 2, uploadBytes: 400000, attachMs: 2,
+  },
+  // Map coordinates in metres. Applied at world creation, independent of the survey origin.
+  tower: { x: 0, z: 0 },
   controls: {
     /** Degrees per pixel. */
     mouseSensitivity: 0.12,

@@ -1,0 +1,32 @@
+﻿{
+  "node": "v26.13.0",
+  "boxes": 134278,
+  "buildMs": 567.892,
+  "indexMs": 78.68500000000017,
+  "before": {
+    "heapUsed": 23708040,
+    "external": 17726955,
+    "rss": 128040960,
+    "arrayBuffers": 3466291,
+    "wasmCapacity": 1245184
+  },
+  "after": {
+    "heapUsed": 53297264,
+    "external": 18801251,
+    "rss": 308580352,
+    "arrayBuffers": 4540547,
+    "wasmCapacity": 106496000
+  },
+  "delta": {
+    "heapUsed": 29589224,
+    "external": 1074296,
+    "rss": 180539392,
+    "arrayBuffers": 1074256,
+    "wasmCapacity": 105250816
+  },
+  "incrementalMiB": 129.61797332763672,
+  "ticks": 6000,
+  "meanMs": 0.012743866666667752,
+  "p95Ms": 0.021400000000539876,
+  "maxMs": 4.37230000000045
+}

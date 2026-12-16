@@ -1,0 +1,35 @@
+state    Flight (fast)
+speed    156.9 m/s
+altitude 269.0 m
+fps      144
+renderer WebGPU
+draws    64
+tris     346,780
+suit     19 draws / 79,804 tris
+layers   base Fast 100%
+￼
+￼
+▸Tuning
+Ready 4810 ms | gap 1829.4 ms (Player model) | peak JS 1107.7 MiB | map ready 2059 ms, gap 45.5 ms
+MANHATTAN   /   1b    RESIDENT COLLISION
+Loaded tiles   866 / 866
+Buildings      44,437 + tower
+Static solids  134279 incl. tower + ground
+Collider IDs   44437 + tower
+Rapier queries 0.1467 ms/tick
+Query index    44.3 ms startup
+Handle buffer  1.02 MiB
+Draws / tris   65 / 358,780
+Geometry       69.4 MiB buffers
+JS heap        721.8 MiB
+Worst frame    20.8 ms gameplay
+From origin    3892.0 m (3D)
+Tile           -8, 13
+￼
+￼
+ · NYC Open Data
+MIDTOWN 320 m/s
+1920 × 1080 | Ready 4810 ms | gap 1829.4 ms (Player model) | peak JS 1107.7 MiB | map ready 2059 ms, gap 45.5 ms
+600 ticks | 1436 intervals
+Collision mean/p95/max ms 0.1665 / 0.3000 / 0.9000
+FPS 143.5 | worst ms 20.80 | over 33 ms 0

@@ -1,0 +1,7 @@
+﻿{
+  buildings: 44437,
+  pairs: 543674,
+  contained: 0,
+  mergeable: 0,
+  largest: 517
+}

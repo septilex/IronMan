@@ -1,0 +1,12 @@
+﻿{
+  "node": "v26.13.0",
+  "samples": 931,
+  "sampledPeakDeltaMiB": 319.80813217163086,
+  "transferredMiB": 108,
+  "sourceDetached": true,
+  "sha256": [
+    "3a05b7826d45a67d836439325bb98d6af5b4fbdf6050b581f378db08e5143701",
+    "dc2fd1d01da79a00270fabb9b61b6bc3ad65b3e684574df038abcb512308d3f5",
+    "55b44d5c96967c03e5991768c3ae3defee2ff617e5340865053056a49d67e769"
+  ]
+}

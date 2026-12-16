@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { createRandom } from '../core/random';
+import { tuning } from '../flight/tuning';
 
 /** An upright box standing on the ground (y = 0). Units are metres. */
 export interface BoxSpec {
@@ -12,6 +13,8 @@ export interface BoxSpec {
 
 export const WORLD_SIZE = 2000;
 export const TOWER: BoxSpec = { x: 0, z: 0, width: 40, depth: 40, height: 300 };
+export const islandPreview = typeof window !== 'undefined' && !new URLSearchParams(location.search).has('prototype');
+export const spawnTower = islandPreview ? { ...TOWER, ...tuning.tower } : TOWER;
 
 const WORLD_SEED = 1;
 const BOX_COUNT = 50;
@@ -48,7 +51,8 @@ export function generateBoxes(seed = WORLD_SEED): BoxSpec[] {
   return boxes;
 }
 
-export const BUILDINGS: readonly BoxSpec[] = [TOWER, ...generateBoxes()];
+// Prototype defaults and legacy camera clearance. Island flight gets a separate resident inventory.
+export const BUILDINGS: readonly BoxSpec[] = islandPreview ? [spawnTower] : [TOWER, ...generateBoxes()];
 
 /** A repeating 100 m tile: thin lines every 20 m, a thick one every 100 m. */
 function createGridTexture(): THREE.CanvasTexture {

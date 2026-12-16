@@ -1,0 +1,29 @@
+state    Grounded
+speed    0.0 m/s
+altitude 300.0 m
+fps      144
+renderer WebGPU
+draws    78
+tris     476,936
+suit     19 draws / 79,804 tris
+layers   base Idle 100%
+￼
+▸Tuning
+Ready 5107 ms | gap 2090.2 ms (Player model) | peak JS 1092.2 MiB | map ready 2045 ms, gap 54.2 ms
+MANHATTAN   /   1b    RESIDENT COLLISION
+Loaded tiles   866 / 866
+Buildings      44,437 + tower
+Static solids  134279 incl. tower + ground
+Collider IDs   44437 + tower
+Rapier queries 0.1933 ms/tick
+Query index    51.5 ms startup
+Handle buffer  1.02 MiB
+Draws / tris   78 / 476,936
+Geometry       69.4 MiB buffers
+JS heap        765.2 MiB
+Worst frame    104.1 ms gameplay
+From origin    301.0 m (3D)
+Tile           0, 0
+￼
+￼
+ · NYC Open Data

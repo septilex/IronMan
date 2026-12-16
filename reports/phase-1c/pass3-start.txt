@@ -1,0 +1,36 @@
+
+state    Flight (boost)
+speed    320.0 m/s
+altitude 537.8 m
+fps      130
+renderer WebGPU
+draws    253
+tris     455,832
+suit     19 draws / 79,804 tris
+layers   base Boost 100%
+￼
+Manhattan · pass 3 / 3    640 / 46022 m    0 frames > 33 ms    peak 14.1 ms
+￼
+▸Tuning
+Ready 3546 ms | gap 163.9 ms (Player model) | peak JS 278.7 MiB | map ready 1939 ms, gap 48.0 ms
+MANHATTAN   /   1c    STREAMING
+Near / failed  69 / 0
+Loaded tiles   866 / 866
+Buildings      44,437 + tower
+Static solids  134279 incl. tower + ground
+Collider IDs   44437 + tower
+Rapier queries 0.1786 ms/tick
+Query index    46.3 ms startup
+Handle buffer  1.02 MiB
+Draws / tris   251 / 445,618
+Geometry       20.2 MiB buffers
+JS heap        192.4 MiB
+Worst frame    14.1 ms gameplay
+From origin    752.4 m (3D)
+Tile           -1, 1
+￼
+￼
+ · NYC Open Data
+Near tiles 
+￼
+Worst 14.1 ms · prior JS 8.2 ms · heap Δ 0.0 MiB · longest task 0 ms

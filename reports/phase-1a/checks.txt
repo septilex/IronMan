@@ -1,0 +1,22 @@
+﻿Map build 1: 4884 ms. Map build 2: 7660 ms. All five output hashes matched.
+First npm test: 119 passed in 6 files (7.38 s).
+Second npm test: 118 passed, one 5000 ms timeout at test/camera.test.ts:68 (5060 ms).
+Final rerun with unchanged settings:
+
+> suit-flight-prototype@0.1.0 typecheck
+> tsc --noEmit
+
+Typecheck passed (exit 0).
+
+> suit-flight-prototype@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 C:/Users/praji/IronMan
+
+
+ Test Files  6 passed (6)
+      Tests  119 passed (119)
+   Start at  21:46:54
+   Duration  6.63s (tests 70%, import 27%, transform 2%)
+

@@ -1,0 +1,18 @@
+﻿
+> suit-flight-prototype@0.1.0 typecheck
+> tsc --noEmit
+
+Typecheck passed (exit 0).
+
+> suit-flight-prototype@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 C:/Users/praji/IronMan
+
+
+ Test Files  8 passed (8)
+      Tests  131 passed (131)
+   Start at  22:08:27
+   Duration  6.47s (tests 64%, import 31%, transform 4%)
+

@@ -67,7 +67,7 @@ function smooth(height: Float32Array, tile: Tile, reach: number) {
   return from;
 }
 
-function maps() {
+export function buildTexturePixels() {
   const count = size*size, stride = size;
   const paint = new Uint8Array(count);
   const height = new Float32Array(count), trim = new Float32Array(count), groove = new Float32Array(count);
@@ -135,12 +135,20 @@ function maps() {
       normal[j]=Math.round(128+k*dx); normal[j+1]=Math.round(128+k*dy); normal[j+2]=Math.round(128+k);
     }
   }
-  return { colour: texture(colour,true), finish: texture(finish), normal: texture(normal) };
+  return { colour, finish, normal };
+}
+
+// One-shot startup input. Live tuning rebuilds still compute the same maps locally.
+let prepared: ReturnType<typeof buildTexturePixels> | undefined;
+export function stageTexturePixels(pixels: ReturnType<typeof buildTexturePixels>) {
+  prepared = pixels;
 }
 
 /** A second UV channel selects a texel per emitter type, independent of armour seams. */
 export function createFinish(environment?: Texture) {
-  const buffers = maps();
+  const initial = prepared ?? buildTexturePixels();
+  prepared = undefined;
+  const buffers = { colour: texture(initial.colour,true), finish: texture(initial.finish), normal: texture(initial.normal) };
   const pixels = new Uint8Array(lightSlots.length*4);
   const emission = new DataTexture(pixels,lightSlots.length,1);
   emission.channel = 1;

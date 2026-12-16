@@ -9,6 +9,12 @@ const HALF_HEIGHT = SUIT_HEIGHT / 2;
 const DOWN = new Vector3(0, -1, 0);
 const UPRIGHT = new Quaternion();
 const ready = RAPIER.init();
+type Solid = BoxSpec & { rotation?: Quaternion; id?: number };
+export interface Registration {
+  expectedBoxes: number;
+  expectedIds: ReadonlySet<number>;
+  yieldBatch: (done: number, total: number) => Promise<void>;
+}
 
 function walkable(normal: RAPIER.Vector, maxSlope: number): boolean {
   return normal.y >= Math.cos(MathUtils.degToRad(maxSlope));
@@ -25,17 +31,44 @@ export function contactVelocity(velocity: Vector3, normal: Vector3, impact: Tuni
 /** Rapier supplies queries and grounded movement. It never integrates flight. */
 export async function createCollisionWorld(
   tuning: Tuning,
-  buildings: readonly (BoxSpec & { rotation?: Quaternion })[] = BUILDINGS,
+  buildings: Iterable<Solid> = BUILDINGS,
+  registration?: Registration,
 ) {
   await ready;
   const world = new RAPIER.World(new Vector3());
   world.createCollider(new RAPIER.ColliderDesc(new RAPIER.HalfSpace(WORLD_UP)));
-  for (const { x, z, width, height, depth, rotation = UPRIGHT } of buildings) {
-    world.createCollider(
-      RAPIER.ColliderDesc.cuboid(width / 2, height / 2, depth / 2)
-        .setTranslation(x, height / 2, z)
-        .setRotation(rotation),
-    );
+  const handles = new Float64Array(registration?.expectedBoxes ?? 0);
+  const ids = new Set<number>();
+  let count = 0, batch = 0, started = performance.now();
+  try {
+    for (const { x, z, width, height, depth, rotation = UPRIGHT, id } of buildings) {
+      const box = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(width / 2, height / 2, depth / 2)
+          .setTranslation(x, height / 2, z)
+          .setRotation(rotation),
+      );
+      if (registration) {
+        if (!box.isValid()) throw Error('Rapier rejected box ' + id);
+        handles[count] = box.handle;
+        if (id !== undefined) ids.add(id);
+        if (++batch >= 1024 || performance.now()-started >= 5) {
+          await registration.yieldBatch(count+1,registration.expectedBoxes);
+          batch = 0;
+          started = performance.now();
+        }
+      }
+      count++;
+    }
+    if (registration) {
+      if (count !== registration.expectedBoxes || ids.size !== registration.expectedIds.size ||
+          world.colliders.len() !== count + 1) throw Error('Incomplete collision inventory');
+      for (const id of registration.expectedIds)
+        if (!ids.has(id)) throw Error('Missing building collider ' + id);
+      await registration.yieldBatch(count,count);
+    }
+  } catch (error) {
+    world.free();
+    throw error;
   }
 
   // Keep the gameplay capsule upright so rolls and hover lean can't rotate it into a wall.
@@ -43,7 +76,9 @@ export async function createCollisionWorld(
   const capsule = new RAPIER.Capsule(HALF_HEIGHT - SUIT_RADIUS, SUIT_RADIUS);
   const collider = world.createCollider(new RAPIER.ColliderDesc(capsule), body);
   const walker = world.createCharacterController(tuning.collision.skin);
+  const indexStart = performance.now();
   world.updateSceneQueries();
+  const indexMs = performance.now() - indexStart;
 
   function place(position: Vector3): void {
     body.setTranslation(position, true);
@@ -143,7 +178,12 @@ export async function createCollisionWorld(
     return next;
   }
 
-  return { landingHeight, move, free: () => world.free() };
+  return {
+    landingHeight, move, free: () => world.free(),
+    staticCount: count+1, buildingCount: ids.size, indexMs,
+    handleBytes: handles.byteLength,
+    registeredBox: (index: number) => world.colliders.get(handles[index]!),
+  };
 }
 
 export type CollisionWorld = Awaited<ReturnType<typeof createCollisionWorld>>;

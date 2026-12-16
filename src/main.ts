@@ -14,7 +14,18 @@ import { createSuit } from './suit/suit';
 import { suitTuning } from './suit/suitTuning';
 import { createReflections, createSuitRenderer } from './suit/render';
 import { PHYSICS_VERSION, tuning } from './flight/tuning';
-import { createTestWorld, TOWER } from './world/testWorld';
+import { createTestWorld, islandPreview, spawnTower as TOWER } from './world/testWorld';
+import { loadIsland } from './world/island';
+import { islandReadout, survey } from './debug/island';
+import { prepareResident } from './world/resident';
+import { readSolids } from './world/solids';
+import { loadingScreen } from './debug/loading';
+import { CollisionRun, midtownStart, timedQueries } from './debug/collisionRun';
+import { streamCity } from './world/stream';
+import { preloadTextures } from './core/preload';
+import { releaseBuffer, releaseGeometry } from './core/release';
+import { Route } from './debug/route';
+import { FrameTiming } from './debug/frameTiming';
 
 const SKY_COLOR = '#a9c4dc';
 
@@ -23,10 +34,20 @@ function describeMode(suit: SuitState): string {
   return `Flight (${bandOf(suit.velocity.length(), tuning.speed)})`;
 }
 
+const loading = loadingScreen();
 async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): Promise<void> {
+  const { progress } = loading;
+  const params = new URLSearchParams(location.search);
+  const pass = Number(params.get('route'));
+  const route = islandPreview && [1,2,3].includes(pass) ? new Route(pass) : null;
+  const run = islandPreview && !route && params.has('collisionRun') ? new CollisionRun() : null;
+  const view = params.get('survey');
+  const surveyOnly = islandPreview && view && ['above','north','south','tower'].includes(view);
+  const textures = surveyOnly ? null : preloadTextures();
   // Add ?webgl to the URL to test the WebGL 2 fallback on a WebGPU machine.
   const forceWebGL = new URLSearchParams(location.search).has('webgl');
   const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL });
+  renderer.highPrecision = islandPreview;
   await renderer.init();
   const backend = 'isWebGPUBackend' in renderer.backend ? 'WebGPU' : 'WebGL 2';
   console.info(`Renderer backend: ${backend}`);
@@ -34,12 +55,33 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(SKY_COLOR);
+  await progress('Reading map');
+  const prepared = islandPreview ? await prepareResident(
+    () => readSolids(progress),
+    inventory => loadIsland(inventory,renderer,progress),
+    progress, loading.retry,
+  ) : null;
+  const island = prepared?.island;
+  const collisions = prepared?.world ?? await createCollisionWorld(tuning);
+  const queries = timedQueries(collisions);
+  scene.add(island?.group ?? createTestWorld());
+  if (island && view && surveyOnly) {
+    scene.fog = new THREE.Fog(SKY_COLOR, 3500, 18500);
+    if (view === 'above') scene.fog = null;
+    loading.finish();
+    return survey(renderer, scene, island, view);
+  }
   scene.fog = new THREE.Fog(SKY_COLOR, 800, 3000);
-  scene.add(createTestWorld());
+  const stream = island && streamCity(island,renderer,!!route);
+  await progress('Reflections');
 
   const reflections = createReflections(renderer);
+  await progress('Preparing textures');
+  await textures;
+  await progress('Player model');
   const { root: suitMesh, stats: suitStats, rebuild, illuminate, animation } = createSuit(reflections.texture);
   scene.add(suitMesh);
+  await progress('Effects');
   const effects = new BoostEffects(scene, suitMesh, tuning);
   const dust = new LandingDust(scene, tuning);
 
@@ -49,33 +91,40 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
   const resize = (): void => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(run || route ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(run || route ? 1920 : window.innerWidth, run || route ? 1080 : window.innerHeight, !run && !route);
+    if (run || route) renderer.domElement.style.cssText = 'width:100vw;height:100vh';
   };
   window.addEventListener('resize', resize);
   resize();
 
-  const collisions = await createCollisionWorld(tuning);
-  const input = new Input(renderer.domElement);
+  await progress('Interface');
   const readout = new Readout(readoutElement);
   const reticle = new Reticle(reticleElement);
-  createTuningPanel(tuning, PHYSICS_VERSION, rebuild);
+  const panel = createTuningPanel(tuning, PHYSICS_VERSION, rebuild);
+  if (island) panel.close();
 
-  let suit = createSuitState(new THREE.Vector3(TOWER.x, TOWER.height, TOWER.z));
+  let suit = run ? midtownStart() : createSuitState(new THREE.Vector3(TOWER.x, TOWER.height, TOWER.z));
   let previousSuit = suit;
   const rig = new ChaseRig(camera, tuning, suit);
   const aim = new THREE.Vector3();
 
-  const frame = createLoop({
+  let startup = '';
+  let mapStats: ReturnType<typeof islandReadout> | undefined;
+  const callbacks = {
     tick() {
       previousSuit = suit;
-      const controls = input.sample();
-      suit = stepSuit(suit, controls, tuning, collisions, TICK_DT);
+      const controls = run?.running ? run.boost : input.sample();
+      suit = route ? route.tick(suit,queries.measured) : stepSuit(suit, controls, tuning, queries.measured, TICK_DT);
+      mapStats?.tick(queries.ms);
+      run?.tick(queries.ms,suit);
       animation.tick(suit, controls, TICK_DT);
       rig.tick(suit, TICK_DT, animation.gait.impact, controls);
     },
-    render(alpha, frameSeconds) {
+    render(alpha: number, frameSeconds: number) {
       suitMesh.position.lerpVectors(previousSuit.position, suit.position, alpha);
+      renderer.info.reset();
+      stream?.update(suitMesh.position,suit.velocity,!!startup);
       suitMesh.quaternion.slerpQuaternions(previousSuit.orientation, suit.orientation, alpha);
       animation.render(alpha);
       effects.render(previousSuit, suit, alpha, animation.bootCentre);
@@ -86,8 +135,12 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
       reticle.update(camera, aim, suit.mode === 'Flight');
       illuminate(suit);
       draw();
-      // After rendering: the renderer resets these counters at the start of every frame.
+      if (!startup) return;
+      if (route && stream) route.frame(frameSeconds,renderer,stream,startup,queries.ms);
+      run?.frame(frameSeconds,renderer.domElement,startup);
+      // Counters include staging and the visible scene, reset once per frame.
       const { drawCalls, triangles } = renderer.info.render;
+      mapStats?.frame(suitMesh.position, timing.intervals.worst, drawCalls, triangles);
       readout.update(
         {
           state: describeMode(suit),
@@ -102,8 +155,55 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
         frameSeconds,
       );
     },
+  };
+  renderer.info.autoReset = false;
+  if (stream) {
+    const start = performance.now();
+    do {
+      stream.update(suit.position,suit.velocity,false);
+      await progress('Preparing nearby blocks',stream.stats.near,Math.max(60,stream.stats.near));
+    } while (!stream.idle && performance.now()-start<3000);
+  }
+  await progress('First render');
+  callbacks.render(0,0);
+  // Warm the boost materials behind the loading screen, without advancing gameplay.
+  await progress('Flight materials');
+  const warm = { ...suit, mode: 'Flight' as const, velocity: suit.aim.clone().multiplyScalar(tuning.speed.boost),
+    boost: { age: 0, held: true } };
+  effects.render(warm,warm,0,animation.bootCentre);
+  draw();
+  await progress('Finishing GPU work');
+  callbacks.render(0,0);
+  const backendDevice = renderer.backend as { device?: { queue: { onSubmittedWorkDone(): Promise<void> } } };
+  await backendDevice.device?.queue.onSubmittedWorkDone();
+  if (stream && island) mapStats = islandReadout(island,collisions,stream);
+  await progress('Presenting first frame');
+  callbacks.render(0,0);
+  await progress('Finalizing',1,1);
+  const input = new Input(renderer.domElement);
+  startup = loading.finish();
+  mapStats?.ready(startup);
+  if (stream) {
+    stream.stats.times.length=0;
+    stream.stats.closest=Infinity;
+    stream.stats.maxAttachMs=stream.stats.maxUploaded=stream.stats.maxAttached=0;
+  }
+  const frame = createLoop(callbacks);
+  // Optional diagnostic fences stay out of regular gameplay and route measurements.
+  const device=backendDevice.device;
+  const timing = new FrameTiming(!route && device && params.has('traceRoof')
+    ? ()=>device.queue.onSubmittedWorkDone() : undefined);
+  window.addEventListener('pagehide',event=>{
+    if (event.persisted) return;
+    void renderer.setAnimationLoop(null);
+    stream?.dispose();
+    collisions.free();
+    if (island) releaseBuffer(island.archive);
+    releaseGeometry(scene);
+    reflections.dispose();
+    renderer.dispose();
   });
-  await renderer.setAnimationLoop(frame);
+  await renderer.setAnimationLoop(time=>timing.measure(time,frame));
 }
 
 const readoutElement = document.getElementById('readout');
@@ -113,6 +213,7 @@ if (!readoutElement || !reticleElement) {
 }
 
 start(readoutElement, reticleElement).catch((error: unknown) => {
+  loading.finish();
   console.error(error);
   readoutElement.textContent = `Could not start: ${String(error)}`;
 });
