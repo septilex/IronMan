@@ -1,13 +1,15 @@
-import { MathUtils, PerspectiveCamera, Quaternion, Vector3 } from 'three/webgpu';
+import { MathUtils, Matrix4, Mesh, PerspectiveCamera, Quaternion, Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { ChaseRig, clearDistance, spring } from '../src/camera/rig';
 import { TICK_DT, TICK_RATE } from '../src/core/loop';
-import { noseOf, upOf, WORLD_UP } from '../src/flight/math';
+import { noseOf, rightOf, upOf, WORLD_UP } from '../src/flight/math';
 import { createSuitState, type SuitState } from '../src/flight/state';
 import { tuning } from '../src/flight/tuning';
+import { suitTuning } from '../src/suit/suitTuning';
+import { createSuit } from '../src/suit/suit';
 import { generateBoxes, TOWER } from '../src/world/testWorld';
 
-const c = tuning.camera;
+const c = suitTuning.camera;
 const RIGHT = new Vector3(1, 0, 0);
 const BACK = new Vector3(0, 0, 1);
 
@@ -27,6 +29,82 @@ function setup(suit: SuitState) {
 }
 
 describe('chase rig', () => {
+  it.each([
+    [0, 5.5, 1.2, 60], [70, 6.5, 1.8, 66], [160, 7.5, 2, 72], [320, 8.5, 2.2, 76],
+  ])('frames the flight line at %i m/s and looks three metres ahead', (speed, distance, height, fov) => {
+    const suit = flying(speed);
+    if (!speed) suit.mode = 'Hover';
+    const { camera } = setup(suit);
+    const offset = camera.position.clone().sub(suit.position);
+    expect(offset.z).toBeCloseTo(distance);
+    expect(offset.y).toBeCloseTo(height);
+    expect(camera.fov).toBe(fov);
+    const focus = suit.position.clone().addScaledVector(BACK, -3).project(camera);
+    expect(focus.x).toBeCloseTo(0);
+    expect(focus.y).toBeCloseTo(0);
+    const centre = suit.position.clone().project(camera);
+    expect(centre.y).toBeLessThan(0);
+    expect(centre.y).toBeGreaterThan(-0.2);
+  });
+
+  it('springs distance, height and foreground zoom between profiles, including on abrupt stops', () => {
+    const suit = flying(tuning.speed.boost);
+    const { camera, rig } = setup(suit);
+    suit.velocity.setScalar(0);
+    suit.mode = 'Hover';
+    rig.tick(suit, TICK_DT);
+    rig.render(suit.position, 1);
+    expect(camera.position.z).toBeGreaterThan(c.fast.distance);
+    expect(camera.position.z).toBeLessThan(c.boost.distance);
+    expect(camera.position.y - suit.position.y).toBeGreaterThan(c.fast.height);
+    expect(rig.suitZoom).toBeGreaterThan(c.fast.suitZoom);
+    for (let i = 0; i < TICK_RATE; i++) rig.tick(suit, TICK_DT);
+    rig.render(suit.position, 1);
+    expect(camera.position.z).toBeCloseTo(c.hover.distance);
+    expect(camera.position.y - suit.position.y).toBeCloseTo(c.hover.height);
+    expect(rig.suitZoom).toBeCloseTo(c.hover.suitZoom);
+  });
+
+  it('keeps the projected armour near 18% at cruise and above 12% through the Boost kick', () => {
+    const { root, animation } = createSuit();
+    const point = new Vector3();
+    const matrix = new Matrix4();
+    function projectedHeight(speed: number, kick = false) {
+      const state = flying(speed);
+      if (kick) state.boost = { held: true, age: 0 };
+      const { camera, rig } = setup(state);
+      root.position.copy(state.position);
+      root.quaternion.copy(state.orientation);
+      animation.tick(state, { held: new Set(), pressed: new Set(), mouseDx: 0, mouseDy: 0 }, 1);
+      animation.render(1);
+      expect(animation.limits.hits.size).toBe(0);
+      root.updateMatrixWorld(true);
+      let min = Infinity, max = -Infinity;
+      root.traverse(node => {
+        if (!(node instanceof Mesh)) return;
+        const positions = node.geometry.getAttribute('position');
+        matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(node.matrixWorld);
+        for (let i = 0; i < positions.count; i++) {
+          const y = point.fromBufferAttribute(positions, i).applyMatrix4(matrix).y * rig.suitZoom;
+          min = Math.min(min, y);
+          max = Math.max(max, y);
+        }
+      });
+      expect(max).toBeLessThan(1);
+      expect(min).toBeGreaterThan(-1);
+      expect((min + max) / 2).toBeLessThan(0);
+      return (max - min) / 2;
+    }
+    const cruise = projectedHeight(tuning.speed.cruise);
+    expect(cruise).toBeCloseTo(0.18, 2);
+    const fast = projectedHeight(tuning.speed.fast);
+    expect(fast).toBeLessThan(cruise);
+    const boost = projectedHeight(tuning.speed.boost);
+    expect(boost).toBeLessThan(fast);
+    expect(boost).toBeGreaterThanOrEqual(0.12);
+    expect(projectedHeight(tuning.speed.boost, true)).toBeGreaterThanOrEqual(0.12);
+  });
+
   it('follows the critically damped solution independently of tick size', () => {
     const hz = c.springFrequency;
     const omega = 2 * Math.PI * hz;
@@ -46,8 +124,8 @@ describe('chase rig', () => {
     suit.velocity.set(0, 0, tuning.hover.maxSpeed);
     const { camera } = setup(suit);
     const offset = camera.position.clone().sub(suit.position);
-    expect(offset.x).toBeCloseTo(-c.distance);
-    expect(offset.y).toBeCloseTo(c.height);
+    expect(offset.x).toBeCloseTo(-c.hover.distance);
+    expect(offset.y).toBeCloseTo(c.hover.height);
     expect(offset.z).toBeCloseTo(0);
     expect(camera.fov).toBe(60);
   });
@@ -62,8 +140,9 @@ describe('chase rig', () => {
       suit.orientation.copy(yaw).multiply(roll);
       rig.tick(suit, TICK_DT);
       rig.render(suit.position, 1);
-      expect(noseOf(camera.quaternion).angleTo(suit.velocity)).toBeLessThan(1e-6);
-      maxTilt = Math.max(maxTilt, upOf(camera.quaternion).angleTo(WORLD_UP));
+      const focus = suit.position.clone().addScaledVector(suit.velocity.clone().normalize(), c.lookAhead);
+      expect(noseOf(camera.quaternion).angleTo(focus.sub(camera.position))).toBeLessThan(1e-6);
+      maxTilt = Math.max(maxTilt, Math.abs(Math.asin(rightOf(camera.quaternion).dot(WORLD_UP))));
     }
     expect(maxTilt).toBeGreaterThan(0);
     expect(MathUtils.radToDeg(maxTilt)).toBeLessThanOrEqual(c.bank);
@@ -83,7 +162,9 @@ describe('chase rig', () => {
       rig.tick(suit, TICK_DT);
       rig.render(suit.position, 1);
       expect(previous.angleTo(camera.quaternion)).toBeLessThan(0.1);
-      expect(noseOf(camera.quaternion).angleTo(suit.velocity)).toBeLessThan(0.2);
+      const pitchDown = Math.atan2(c.fast.height, c.fast.distance + c.lookAhead);
+      const travel = camera.quaternion.clone().multiply(new Quaternion().setFromAxisAngle(RIGHT, pitchDown));
+      expect(noseOf(travel).angleTo(suit.velocity)).toBeLessThan(0.2);
       maxBank = Math.max(maxBank, Math.abs(upOf(camera.quaternion).x));
     }
     expect(maxBank).toBeGreaterThan(Math.sin(MathUtils.degToRad(c.bank)));
@@ -118,10 +199,10 @@ describe('chase rig', () => {
     const before = structuredClone(suit);
     rig.tick(suit, TICK_DT);
     rig.render(suit.position, 0.5);
-    expect(camera.fov).toBeCloseTo((fastFov + 80) / 2);
+    expect(camera.fov).toBeCloseTo((fastFov + c.boost.fov) / 2);
     expect(camera.projectionMatrix.equals(projection)).toBe(false);
     rig.render(suit.position, 1);
-    expect(camera.fov).toBe(80);
+    expect(camera.fov).toBe(c.boost.fov);
     expect(camera.position.z).toBeGreaterThan(fastDistance);
     expect(Math.abs(camera.position.x)).toBeGreaterThan(0);
     const position = camera.position.clone();
@@ -163,9 +244,9 @@ describe('camera clearance', () => {
     rig.tick(suit, TICK_DT);
     rig.render(start, 1);
     expect(camera.position.z - start.z).toBeGreaterThan(3 - c.clipRadius);
-    expect(camera.position.z - start.z).toBeLessThan(c.distance);
+    expect(camera.position.z - start.z).toBeLessThan(c.hover.distance);
     for (let i = 0; i < TICK_RATE; i++) rig.tick(suit, TICK_DT);
     rig.render(start, 1);
-    expect(camera.position.z - start.z).toBeCloseTo(c.distance);
+    expect(camera.position.z - start.z).toBeCloseTo(c.hover.distance);
   });
 });

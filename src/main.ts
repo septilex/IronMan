@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { ChaseRig } from './camera/rig';
+import { createForegroundLens } from './camera/foreground';
 import { Input } from './core/input';
 import { createLoop, TICK_DT } from './core/loop';
 import { createTuningPanel, Readout } from './debug/panel';
@@ -9,6 +10,7 @@ import { createCollisionWorld } from './flight/collision';
 import { bandOf, stepSuit } from './flight/controller';
 import { altitudeOf, createSuitState, type SuitState } from './flight/state';
 import { createSuit } from './suit/suit';
+import { suitTuning } from './suit/suitTuning';
 import { createReflections, createSuitRenderer } from './suit/render';
 import { PHYSICS_VERSION, tuning } from './flight/tuning';
 import { createTestWorld, TOWER } from './world/testWorld';
@@ -39,7 +41,8 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
   scene.add(suitMesh);
   const effects = new BoostEffects(scene, suitMesh, tuning);
 
-  const camera = new THREE.PerspectiveCamera(tuning.camera.fov, 1, 0.3, 4000);
+  const camera = new THREE.PerspectiveCamera(suitTuning.camera.hover.fov, 1, 0.3, 4000);
+  const frameSuit = createForegroundLens(suitMesh);
   const draw = createSuitRenderer(renderer, scene, camera);
   const resize = (): void => {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -75,6 +78,7 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
       animation.render(alpha);
       effects.render(previousSuit, suit, alpha, animation.bootCentre);
       rig.render(suitMesh.position, alpha);
+      frameSuit(rig.suitZoom);
       aim.lerpVectors(previousSuit.aim, suit.aim, alpha).normalize();
       reticle.update(camera, aim, suit.mode === 'Flight');
       illuminate(suit);

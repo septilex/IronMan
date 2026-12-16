@@ -10,6 +10,7 @@ import { advanceMove } from '../src/flight/manoeuvres';
 import { createSuitState, type SuitState } from '../src/flight/state';
 import { createSuitPlaceholder } from '../src/flight/suitPlaceholder';
 import { tuning } from '../src/flight/tuning';
+import { suitTuning } from '../src/suit/suitTuning';
 import { TOWER } from '../src/world/testWorld';
 
 const world = await createCollisionWorld(tuning);
@@ -152,7 +153,7 @@ it('kicks the FOV once per Boost press, expands the ring and brightens the thrus
   effects.render(start, suit, 1);
   rig.tick(suit, TICK_DT);
   rig.render(suit.position, 1);
-  expect(camera.fov).toBeGreaterThan(base + tuning.boostEffects.fovKick - 1);
+  expect(camera.fov).toBeGreaterThan(base + suitTuning.camera.fovKick - 1);
   const { ring, glow } = effects;
   const radius = ring.scale.x;
   const size = glow.scale.x;

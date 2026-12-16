@@ -26,6 +26,13 @@ export class Sculpt {
   private angles: number[] = [];
   private part: string;
   private emitter?: Object3D;
+  private fingerOffsets: { first: number; last: number; knuckle: number; length: number; depth: number; curl: number }[] = [];
+
+  get vertexCount() { return this.positions.length / 3; }
+
+  finger(first: number, knuckle: number, length: number, depth: number, curl: number) {
+    this.fingerOffsets.push({ first, last: this.vertexCount, knuckle, length, depth, curl });
+  }
 
   constructor(private node: Object3D, private originY = 0, private originX = 0) {
     this.part = node.name.replace(/^(left|right)/,'');
@@ -68,6 +75,25 @@ export class Sculpt {
     geometry.setAttribute('uv', new Float32BufferAttribute(this.uv,2));
     geometry.setAttribute('uv1', new Float32BufferAttribute(this.lights,2));
     geometry.setIndex(this.indices);
+    if (this.fingerOffsets.length) {
+      // Relative shapes on the same glove draw. An arc's tip slope sets the curl
+      // independently of finger length, with each knuckle staying fixed.
+      const straight = new Float32Array(this.positions.length);
+      const bend = new Float32Array(this.positions.length);
+      const fan = new Float32Array(this.positions.length);
+      for (const part of this.fingerOffsets) {
+        for (let i = part.first; i < part.last; i++) {
+          const t = (part.knuckle - this.positions[3*i+1]!) / part.length;
+          straight[3*i] = part.curl*t*t;
+          bend[3*i] = -part.length*t*t/2;
+          fan[3*i+2] = -part.depth*t;
+        }
+      }
+      geometry.morphTargetsRelative = true;
+      geometry.morphAttributes.position = [
+        new Float32BufferAttribute(straight,3), new Float32BufferAttribute(bend,3), new Float32BufferAttribute(fan,3),
+      ];
+    }
     const mesh = new Mesh(geometry, material);
     mesh.name = this.node.name + ' shell';
     if (this.emitter) mesh.add(this.emitter);

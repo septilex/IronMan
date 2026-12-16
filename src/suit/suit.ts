@@ -1,4 +1,4 @@
-import { Group, MathUtils, Mesh, MeshPhysicalMaterial, Object3D, Vector3, type Texture } from 'three/webgpu';
+import { Group, Mesh, MeshPhysicalMaterial, Object3D, type Texture } from 'three/webgpu';
 import { createFinish } from './finish';
 import { PoseSystem, type LimbChain, type PoseRig } from './poses';
 import { SUIT_HEIGHT } from '../flight/state';
@@ -8,12 +8,9 @@ import { joint, Sculpt } from './sculpt';
 import { suitTuning } from './suitTuning';
 import { abdomen, chest, collar, pelvis } from './torso';
 
-const X = new Vector3(1,0,0), Y = new Vector3(0,1,0), Z = new Vector3(0,0,1);
-const { degToRad } = MathUtils;
-
 /** The sculpt uses millimetres from the floor. Keep the simulation pivot at capsule centre. */
 function assemble(material: MeshPhysicalMaterial): PoseRig {
-  const { proportions: p, stance, pivots } = suitTuning;
+  const { proportions: p, pivots } = suitTuning;
   const model = new Group();
   model.name = 'suit';
   model.scale.setScalar(p.heightMetres / 1900);
@@ -40,29 +37,29 @@ function assemble(material: MeshPhysicalMaterial): PoseRig {
   const limbs: LimbChain[] = [];
   for (const sign of [-1,1]) {
     const side = sign < 0 ? 'left' : 'right';
-    const cap = joint(torso,side+'Shoulder',sign*p.shoulderSpacing/2,p.shoulderHeight-pivots.chest);
-    cap.scale.x = sign;
+    const collarbone = joint(torso,side+'Collarbone',0,p.shoulderHeight-pivots.chest);
+    collarbone.scale.x = sign;
+    const cap = joint(collarbone,side+'Shoulder',p.shoulderSpacing/2,0);
     const arm = joint(cap,side+'UpperArm',0,0);
-    const elbow = joint(arm,side+'Forearm',0,-p.upperArmLength);
-    const wrist = joint(elbow,side+'Hand',0,-p.forearmLength);
-    arm.rotateOnAxis(Z,degToRad(stance.armSpread));
-    elbow.rotateOnAxis(Z,degToRad(stance.elbowSpread)).rotateOnAxis(X,degToRad(stance.elbowBend));
-    wrist.rotateOnAxis(Z,-degToRad(stance.wristInward));
+    const elbow = joint(arm,side+'Elbow',0,-p.upperArmLength);
+    const lowerArm = joint(elbow,side+'Forearm',0,0);
+    const wrist = joint(lowerArm,side+'Hand',0,-p.forearmLength);
     part(cap,shoulder,0,p.deltoid);
     part(arm,upperArm,0,p.upperArm,p.upperArm,p.upperArmLength/326);
-    part(elbow,forearm,0,p.forearm,p.forearm,p.forearmLength/272);
+    part(lowerArm,forearm,0,p.forearm,p.forearm,p.forearmLength/272);
     part(wrist,hand,0,p.glove);
 
-    const hip = joint(hips,side+'Thigh',sign*p.hipSpacing/2,0);
-    hip.scale.x = sign;
+    // Mirror the parent, leaving identical right-handed joint coordinates on both sides.
+    const socket = joint(hips,side+'Hip',sign*p.hipSpacing/2,0);
+    socket.scale.x = sign;
+    const hip = joint(socket,side+'Thigh',0,0);
     const shift = stanceOffset(pivots.knee);
     const knee = joint(hip,side+'Shin',shift,pivots.knee-pivots.hips);
     const ankle = joint(knee,side+'Foot',(p.ankleSpacing-p.hipSpacing)/2-shift,pivots.ankle-pivots.knee);
-    ankle.rotateOnAxis(Y,-degToRad(stance.toeOut));
     part(hip,thigh,pivots.hips,p.thigh);
     part(knee,shin,pivots.knee,p.calf,p.calf,1,shift);
     part(ankle,boot,pivots.ankle,p.boot);
-    limbs.push({ sign,arm,elbow,wrist,hip,knee,ankle });
+    limbs.push({ sign,collarbone,arm,elbow,lowerArm,wrist,socket,hip,knee,ankle });
   }
   return { model,hips,spine,torso,neck,head,limbs };
 }
@@ -71,7 +68,11 @@ export function createSuit(environment?: Texture) {
   const root = new Group();
   const animation = new PoseSystem(root);
   let finish = createFinish(environment);
-  const stats = { triangles: 0, drawCalls: 0 };
+  let triangles = 0, drawCalls = 0;
+  const stats = {
+    get triangles() { return triangles + animation.hover.jetTriangles; },
+    get drawCalls() { return drawCalls + animation.hover.jetDrawCalls; },
+  };
   let model: Object3D | undefined;
   function rebuild(group?: object) {
     if (model) {
@@ -87,11 +88,11 @@ export function createSuit(environment?: Texture) {
     model = rig.model;
     root.add(model);
     animation.bind(rig);
-    stats.triangles = stats.drawCalls = 0;
+    triangles = drawCalls = 0;
     model.traverse(node => {
       if (node instanceof Mesh) {
-        stats.triangles += node.geometry.index.count / 3;
-        stats.drawCalls++;
+        triangles += node.geometry.index.count / 3;
+        drawCalls++;
       }
     });
   }

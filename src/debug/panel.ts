@@ -4,11 +4,19 @@ import { poseNames } from '../suit/poses';
 
 /** Adds a control per number/boolean/string and a folder per nested group. */
 function addControls(gui: GUI, values: object): void {
+  const { animation } = suitTuning;
+  const isLimit = Object.values(animation.limits).some(limit => values === limit);
   for (const [key, value] of Object.entries(values)) {
-    if (key === 'forcePose') gui.add(suitTuning.animation, 'forcePose', ['Auto', ...poseNames]);
+    if (key === 'forcePose') gui.add(suitTuning.animation, 'forcePose',
+      ['Auto', ...poseNames, 'moving backward', 'moving right', 'moving left']);
+    else if (isLimit) gui.add(values as Record<string, number>, key, 0, 180);
+    else if (values === animation.poles && key === 'influence') gui.add(animation.poles, key, 0, 1);
     else if (typeof value === 'object' && value !== null) {
       const child = gui.addFolder(key);
-      if (key === 'poses' || values === suitTuning.animation.poses) child.close();
+      if (Object.values(suitTuning.poses).some(pose => pose === values) ||
+          key === 'camera' || key === 'poses' || key === 'limits' || key === 'poles' ||
+          values === suitTuning.animation.poses) child.close();
+      if (values === animation.poses && key === 'Hover') child.title('Moving hover');
       addControls(child, value);
     }
     else if (typeof value === 'string' && value.startsWith('#')) gui.addColor(values as Record<string, string>, key);
@@ -22,8 +30,14 @@ export function createTuningPanel(tuning: object, physicsVersion: number, rebuil
   const suit = gui.addFolder('suit').close();
   addControls(suit, suitTuning);
   suit.onFinishChange(({object}) => {
-    if (object === suitTuning.bloom || object === suitTuning.animation ||
-        Object.values(suitTuning.animation.poses).some(pose=>pose===object)) return;
+    const { animation, camera } = suitTuning;
+    for (const pose of Object.values(suitTuning.poses)) {
+      if (object === pose || Object.values(pose).some(value => value === object)) return;
+    }
+    if (object === camera || Object.values(camera).some(value => value === object)) return;
+    if (object === suitTuning.bloom || object === animation || object === animation.poles ||
+        Object.values(animation.limits).some(limit=>limit===object) ||
+        Object.values(animation.poses).some(pose=>pose===object)) return;
     rebuildSuit(object);
   });
   addControls(gui, tuning);

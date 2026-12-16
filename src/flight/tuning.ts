@@ -58,7 +58,6 @@ export const tuning = {
     threshold: 25,
     restitution: 0.2,
     staggerTime: 0.5,
-    shakeAmplitude: 0.24,
   },
   speed: {
     cruise: 70,
@@ -129,8 +128,6 @@ export const tuning = {
     gainTime: 3,
   },
   boostEffects: {
-    fovKick: 7,
-    kickDuration: 0.35,
     ringDuration: 0.45,
     ringRadius: 5,
     ringWidth: 0.045,
@@ -138,26 +135,6 @@ export const tuning = {
     glowRadius: 0.24,
     glowIntensity: 5,
     haloScale: 6,
-  },
-  camera: {
-    distance: 8,
-    boostDistance: 13,
-    height: 1.8,
-    fov: 60,
-    boostFov: 80,
-    /** Natural frequency (Hz) of the critically damped camera boom. */
-    springFrequency: 4,
-    /** Horizon recovery, fading out at this pitch rate (degrees/s) during loops. */
-    levelResponse: 4,
-    loopPitchRate: 45,
-    /** Maximum camera bank in degrees, even if the suit rolls completely over. */
-    bank: 10,
-    loopBank: 28,
-    /** Lateral and vertical shake at full boost, in metres and Hz. */
-    shakeAmplitude: 0.035,
-    shakeFrequencyX: 11,
-    shakeFrequencyY: 14,
-    clipRadius: 0.5,
   },
 };
 

@@ -51,6 +51,7 @@ export function forearm(mesh: Sculpt) {
   mesh.band(arm,90,180,t=>[-278+7*t*t,-234-20*t*t],5,'shell');
 }
 
+const fingerRest = { knuckle: -83, curl: 19 };
 export function hand(mesh: Sculpt) {
   // The broad plane of the glove faces out. Curl the fingertips in towards the palm.
   const glove = mesh.loft([[-98,14,41],[-91,21,52],[-71,26,56],[-42,29,52],
@@ -61,16 +62,18 @@ export function hand(mesh: Sculpt) {
   palmLight(mesh,glove);
   const { fingerLength, fingerWidth, fingerSpread, jointInset } = suitTuning.armour;
   for (const [z,length,x] of [[39,90,1],[13,99,0],[-13,94,1],[-39,78,4]] as const) {
+    const first = mesh.vertexCount;
     // Recessed hinge rings and a slight fan give each phalanx a readable silhouette.
     const ring = (t: number, radius: number): [number,number,number,number,number] => {
       const r = radius * fingerWidth;
-      return [-83-t*length*fingerLength,r,r,z*(1+(fingerSpread-1)*t),x-19*t*t];
+      return [fingerRest.knuckle-t*length*fingerLength,r,r,z*(1+(fingerSpread-1)*t),x-fingerRest.curl*t*t];
     };
     mesh.loft([ring(1,5),ring(0.97,9),ring(0.79,10),ring(0.77,10*jointInset),
       ring(0.74,10*jointInset),ring(0.72,10),ring(0.47,11),ring(0.45,11*jointInset),
       ring(0.42,11*jointInset),ring(0.4,11),ring(0.16,12),ring(0.11,11*jointInset),
       ring(0.08,12),ring(0,12)],10,row =>
         [3,4,7,8,11].includes(row) ? 'gap' : row>=9 ? 'gold' : 'red');
+    mesh.finger(first,fingerRest.knuckle,length*fingerLength,z,fingerRest.curl);
   }
   mesh.loft([[-126,7,8,94,-48],[-119,13,13,93,-45],[-99,14,15,86,-35],
     [-96,12,13,84,-33],[-91,15,16,82,-31],[-66,19,22,64,-25],

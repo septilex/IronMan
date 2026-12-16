@@ -4,11 +4,13 @@ import {
 } from '../flight/math';
 import type { SuitState } from '../flight/state';
 import type { Tuning } from '../flight/tuning';
+import { suitTuning } from '../suit/suitTuning';
 import { BUILDINGS } from '../world/testWorld';
 
 const { clamp, degToRad, lerp, smoothstep } = MathUtils;
 const RIGHT = new Vector3(1, 0, 0);
 const BACK = new Vector3(0, 0, 1);
+const c = suitTuning.camera;
 
 /** Exact critically damped step for a stationary goal. Error is goal minus current value. */
 export function spring(error: number, velocity: number, frequency: number, dt: number) {
@@ -59,7 +61,6 @@ function followView(suit: SuitState, previous: Quaternion, tuning: Tuning, dt: n
   // Carry the horizon through vertical instead of rebuilding it from a singular cross product.
   // Relax back to world up outside loops. A full suit roll never accumulates in this frame.
   const horizon = new Quaternion().setFromUnitVectors(noseOf(previous), forward).multiply(previous);
-  const c = tuning.camera;
   const loop = smoothstep(Math.abs(suit.angularVelocity.x), 0, degToRad(c.loopPitchRate));
   const level = rollToLevel(horizon) * blend(c.levelResponse * (1 - loop), dt);
   horizon.multiply(new Quaternion().setFromAxisAngle(BACK, level)).normalize();
@@ -100,33 +101,54 @@ export function clearDistance(origin: Vector3, offset: Vector3, radius: number):
 }
 
 interface Pose {
+  // The orbit frame tracks travel. Only the final lens pitches down to the focus point.
   view: Quaternion;
   offset: Vector3;
   fov: number;
+  height: number;
+  distance: number;
+  suitZoom: number;
+}
+
+function framing(speed: number, tuning: Tuning) {
+  const bands = tuning.speed;
+  const [from, to, low, high] = speed <= bands.cruise
+    ? [c.hover, c.cruise, tuning.hover.maxSpeed, bands.cruise] as const
+    : speed <= bands.fast
+      ? [c.cruise, c.fast, bands.cruise, bands.fast] as const
+      : [c.fast, c.boost, bands.fast, bands.boost] as const;
+  const t = smoothstep(speed, low, high);
+  return {
+    distance: lerp(from.distance, to.distance, t),
+    height: lerp(from.height, to.height, t),
+    fov: lerp(from.fov, to.fov, t),
+    suitZoom: lerp(from.suitZoom, to.suitZoom, t),
+  };
 }
 
 function desiredPose(suit: SuitState, view: Quaternion, tuning: Tuning, time: number): Pose {
-  const { camera: c, speed } = tuning;
+  const { speed } = tuning;
   const speedNow = suit.velocity.length();
-  const zoom = smoothstep(speedNow, tuning.hover.maxSpeed, speed.boost);
+  const frame = framing(speedNow, tuning);
   const shake = suit.mode === 'Impact'
-    ? tuning.impact.shakeAmplitude * (1 - smoothstep(suit.modeTime, 0, tuning.impact.staggerTime))
+    ? c.impactShake * (1 - smoothstep(suit.modeTime, 0, tuning.impact.staggerTime))
     : c.shakeAmplitude * smoothstep(speedNow, (speed.fast + speed.boost) / 2, speed.boost);
   const phase = 2 * Math.PI * time;
   const offset = new Vector3(
     shake * Math.sin(phase * c.shakeFrequencyX),
-    c.height + shake * Math.sin(phase * c.shakeFrequencyY),
-    lerp(c.distance, c.boostDistance, zoom),
-  ).applyQuaternion(view);
-  const { fovKick, kickDuration } = tuning.boostEffects;
-  const kick = suit.boost ? fovKick * (1 - smoothstep(suit.boost.age, 0, kickDuration)) : 0;
-  return { view, offset, fov: lerp(c.fov, c.boostFov, zoom) + kick };
+    shake * Math.sin(phase * c.shakeFrequencyY),
+    0,
+  );
+  if (suit.boost) frame.fov += c.fovKick * (1 - smoothstep(suit.boost.age, 0, c.kickDuration));
+  return { view, offset, ...frame };
 }
 
 export class ChaseRig {
+  suitZoom = 1;
   private horizon: Quaternion;
   private rates = new Vector3();
-  private extensionRate = 0;
+  private readonly boomRates = { distance: 0, height: 0, suitZoom: 0 };
+  private readonly pitch = new Quaternion();
   private time = 0;
   private current: Pose;
   private previous: Pose;
@@ -139,26 +161,43 @@ export class ChaseRig {
     const { horizon, view } = followView(suit, uprightView(suit), tuning, 0);
     this.horizon = horizon;
     this.current = this.previous = desiredPose(suit, view, tuning, 0);
+    this.placeBoom(suit.position);
   }
 
   tick(suit: SuitState, dt: number): void {
     this.previous = this.current;
     this.time += dt;
-    const { springFrequency, clipRadius } = this.tuning.camera;
+    const { springFrequency } = c;
     const goal = followView(suit, this.horizon, this.tuning, dt);
     this.horizon = goal.horizon;
     const orbit = springView(this.previous.view, goal.view, this.rates, springFrequency, dt);
     this.rates = orbit.rates;
     this.current = desiredPose(suit, orbit.view, this.tuning, this.time);
 
-    // Pull in immediately on contact, spring back out once the path clears.
-    const { offset } = this.current;
-    const length = this.previous.offset.length();
-    const arm = spring(offset.length() - length, this.extensionRate, springFrequency, dt);
-    offset.setLength(length + arm.delta);
-    const limit = clearDistance(suit.position, offset, clipRadius);
-    this.extensionRate = limit < offset.length() ? 0 : arm.velocity;
-    offset.setLength(limit);
+    for (const key of ['distance', 'height', 'suitZoom'] as const) {
+      const step = spring(this.current[key] - this.previous[key], this.boomRates[key], springFrequency, dt);
+      this.current[key] = this.previous[key] + step.delta;
+      this.boomRates[key] = step.velocity;
+    }
+    this.placeBoom(suit.position);
+  }
+
+  private placeBoom(position: Vector3) {
+    const pose = this.current;
+    const offset = pose.offset;
+    offset.y += pose.height;
+    offset.z = pose.distance;
+    offset.applyQuaternion(pose.view);
+    const length = offset.length();
+    const limit = clearDistance(position, offset, c.clipRadius);
+    // Pull both axes in immediately. Spring back from that shortened boom once clear.
+    if (limit < length) {
+      const ratio = limit / length;
+      offset.multiplyScalar(ratio);
+      pose.height *= ratio;
+      pose.distance *= ratio;
+      this.boomRates.distance = this.boomRates.height = 0;
+    }
   }
 
   render(target: Vector3, alpha: number): void {
@@ -166,7 +205,15 @@ export class ChaseRig {
     camera.quaternion.slerpQuaternions(previous.view, current.view, alpha);
     // A corner can block the interpolated boom even when both tick endpoints were clear.
     const offset = camera.position.lerpVectors(previous.offset, current.offset, alpha);
-    offset.setLength(clearDistance(target, offset, this.tuning.camera.clipRadius)).add(target);
+    const limit = clearDistance(target, offset, c.clipRadius);
+    const ratio = offset.length() > 0 ? limit / offset.length() : 0;
+    offset.multiplyScalar(ratio).add(target);
+    // Local pitch preserves the transported horizon through vertical loops. Use the
+    // unshaken boom for focus so looking ahead doesn't cancel lateral camera shake.
+    const height = lerp(previous.height, current.height, alpha) * ratio;
+    const distance = lerp(previous.distance, current.distance, alpha) * ratio;
+    camera.quaternion.multiply(this.pitch.setFromAxisAngle(RIGHT, -Math.atan2(height, distance + c.lookAhead)));
+    this.suitZoom = lerp(previous.suitZoom, current.suitZoom, alpha);
     const fov = lerp(previous.fov, current.fov, alpha);
     if (camera.fov !== fov) {
       camera.fov = fov;
