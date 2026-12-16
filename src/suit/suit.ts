@@ -22,17 +22,20 @@ function assemble(material: MeshPhysicalMaterial): PoseRig {
     build(mesh);
     const shell = mesh.finish(material);
     shell.scale.set(width,length,depth);
+    return shell;
   }
   const hips = joint(model,'hips',0,pivots.hips);
   const spine = joint(hips,'spine',0,pivots.spine-pivots.hips);
   const torso = joint(spine,'chest',0,pivots.chest-pivots.spine);
   const neck = joint(torso,'neck',0,pivots.neck-pivots.chest);
-  const head = joint(neck,'head',0,pivots.head-pivots.neck,p.helmetForward);
+  // A taller helmet sits lower on the neck, so the crown and his height stay put.
+  const seat = (p.helmetHeight-1)*(1900-pivots.head);
+  const head = joint(neck,'head',0,pivots.head-seat-pivots.neck,p.helmetForward);
   part(hips,pelvis,pivots.hips,p.hips);
   part(spine,abdomen,pivots.spine,p.waist);
   part(torso,chest,pivots.chest,p.chestWidth,p.chestDepth);
   part(neck,collar,pivots.neck,p.neck);
-  part(head,helmet,pivots.head,p.helmetWidth,p.helmetDepth);
+  part(head,helmet,pivots.head,p.helmetWidth,p.helmetDepth,p.helmetHeight);
 
   const limbs: LimbChain[] = [];
   for (const sign of [-1,1]) {
@@ -44,7 +47,7 @@ function assemble(material: MeshPhysicalMaterial): PoseRig {
     const elbow = joint(arm,side+'Elbow',0,-p.upperArmLength);
     const lowerArm = joint(elbow,side+'Forearm',0,0);
     const wrist = joint(lowerArm,side+'Hand',0,-p.forearmLength);
-    part(cap,shoulder,0,p.deltoid);
+    const guard = part(cap,shoulder,0,p.deltoid);
     part(arm,upperArm,0,p.upperArm,p.upperArm,p.upperArmLength/326);
     part(lowerArm,forearm,0,p.forearm,p.forearm,p.forearmLength/272);
     part(wrist,hand,0,p.glove);
@@ -59,7 +62,7 @@ function assemble(material: MeshPhysicalMaterial): PoseRig {
     part(hip,thigh,pivots.hips,p.thigh);
     part(knee,shin,pivots.knee,p.calf,p.calf,1,shift);
     part(ankle,boot,pivots.ankle,p.boot);
-    limbs.push({ sign,collarbone,arm,elbow,lowerArm,wrist,socket,hip,knee,ankle });
+    limbs.push({ sign,collarbone,guard,arm,elbow,lowerArm,wrist,socket,hip,knee,ankle });
   }
   return { model,hips,spine,torso,neck,head,limbs };
 }

@@ -13,9 +13,14 @@ export interface InputState {
 const GAME_KEYS: ReadonlySet<string> = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'Space', 'KeyC', 'KeyB', 'KeyQ',
+  'Space', 'KeyC', 'KeyB', 'KeyQ', 'KeyR',
   'ShiftLeft', 'ShiftRight',
 ]);
+
+/** +1, -1 or 0 from a pair of opposing keys. */
+export function axis(input: InputState, positive: string, negative: string): number {
+  return Number(input.held.has(positive)) - Number(input.held.has(negative));
+}
 
 /** True for debug-panel fields, where keys should type rather than fly. */
 function isFormField(target: EventTarget | null): boolean {

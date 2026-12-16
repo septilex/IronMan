@@ -212,6 +212,72 @@ describe('chase rig', () => {
   });
 });
 
+describe('arrow-key orbit', () => {
+  const press = (held: string[], pressed: string[] = []) =>
+    ({ held: new Set(held), pressed: new Set(pressed), mouseDx: 0, mouseDy: 0 });
+  const swing = (rig: ChaseRig, suit: SuitState, seconds: number, held: string[], pressed: string[] = []) => {
+    for (let i = 0; i < Math.round(seconds * TICK_RATE); i++) {
+      rig.tick(suit, TICK_DT, 0, press(held, i === 0 ? pressed : []));
+    }
+    rig.render(suit.position, 1);
+  };
+  const hovering = (): SuitState => ({ ...flying(0), mode: 'Hover' });
+
+  it('goes to the side and the front, stays there, and centres on him', () => {
+    const suit = hovering();
+    const { camera, rig } = setup(suit);
+    const quarter = 90 / c.orbit.turnSpeed;
+    swing(rig, suit, quarter, ['ArrowLeft']);
+    swing(rig, suit, 1, []);
+    expect(camera.position.x).toBeLessThan(-5); // his left, seen from his left
+    expect(Math.abs(camera.position.z)).toBeLessThan(0.1);
+    swing(rig, suit, quarter, ['ArrowLeft']);
+    swing(rig, suit, 3, []);
+    expect(camera.position.z).toBeLessThan(-5);
+    const centre = suit.position.clone().project(camera);
+    expect(Math.hypot(centre.x, centre.y)).toBeLessThan(1e-3);
+    expect(rightOf(camera.quaternion).y).toBeCloseTo(0);
+  });
+
+  it('R takes it back to exactly the view it left', () => {
+    const suit = hovering();
+    const { camera, rig } = setup(suit);
+    const before = camera.position.clone();
+    swing(rig, suit, 1.4, ['ArrowRight', 'ArrowUp']);
+    expect(camera.position.distanceTo(before)).toBeGreaterThan(5);
+    swing(rig, suit, 4, [], ['KeyR']);
+    expect(camera.position.distanceTo(before)).toBeLessThan(1e-3);
+  });
+
+  it('stops short of overhead, and at the floor he stands on', () => {
+    const suit = { ...hovering(), mode: 'Grounded' as const, position: new Vector3(TOWER.x, TOWER.height + 0.95, TOWER.z) };
+    const { camera, rig } = setup(suit);
+    swing(rig, suit, 5, ['ArrowUp']);
+    expect(upOf(camera.quaternion).y).toBeGreaterThan(0);
+    swing(rig, suit, 5, ['ArrowDown']);
+    expect(camera.position.y).toBeGreaterThan(TOWER.height);
+    expect(camera.position.y).toBeLessThan(suit.position.y);
+    expect(camera.position.distanceTo(suit.position)).toBeGreaterThan(5);
+  });
+
+  it('holds a level side view while he loops', () => {
+    const suit = flying();
+    const { camera, rig } = setup(suit);
+    swing(rig, suit, 90 / c.orbit.turnSpeed, ['ArrowLeft']);
+    swing(rig, suit, 1, []);
+    const rate = tuning.turnRate.fast * Math.PI / 180;
+    const ticks = Math.round(2 * Math.PI / rate * TICK_RATE);
+    suit.angularVelocity.set(rate, 0, 0);
+    for (let i = 1; i <= ticks; i++) {
+      suit.orientation.setFromAxisAngle(RIGHT, rate * i * TICK_DT);
+      suit.velocity.copy(noseOf(suit.orientation)).multiplyScalar(tuning.speed.fast);
+      swing(rig, suit, TICK_DT, []);
+      expect(camera.position.x).toBeLessThan(-5);
+      expect(upOf(camera.quaternion).y).toBeGreaterThan(0.9);
+    }
+  });
+});
+
 describe('camera clearance', () => {
   it('allows the camera to move away from a wall when already inside its margin', () => {
     const start = new Vector3(0, 100, -TOWER.depth / 2 - c.clipRadius / 2);

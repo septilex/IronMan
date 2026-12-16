@@ -1,5 +1,5 @@
 /** Bump whenever flight feel changes, and say why in CHANGELOG.md. */
-export const PHYSICS_VERSION = 6;
+export const PHYSICS_VERSION = 8;
 
 /**
  * Every feel constant lives here, grouped; the debug panel builds one folder per group.
@@ -10,15 +10,17 @@ export const tuning = {
   controls: {
     /** Degrees per pixel. */
     mouseSensitivity: 0.12,
-    /** Up arrow pushes the nose down instead of up. */
-    invertPitch: false,
-    /** Arrow-key look speed on the ground and in hover. */
-    lookRate: 100,
     /** How far up or down you can look on the ground and in hover. */
     maxLookPitch: 60,
   },
   ground: {
-    walkSpeed: 4,
+    walkSpeed: 1.8,
+    /** Shift held. Only forwards or sideways; backing up is always a walk. */
+    runSpeed: 10.5,
+    /** m/s²: speeding up, skidding to a stop with no keys, and easing from a run to a walk. */
+    accel: 5.5,
+    brake: 16,
+    ease: 8,
   },
   collision: {
     /** Separation in metres for sweeps and the walking controller. */
@@ -49,9 +51,21 @@ export const tuning = {
     startHeight: 6,
     maxSlope: 30,
     /** Descent speed = height × this, kept between the two speeds below. */
-    descentRate: 1.2,
-    minDescentSpeed: 1,
-    maxDescentSpeed: 5,
+    descentRate: 2,
+    minDescentSpeed: 1.6,
+    maxDescentSpeed: 7,
+    response: 6,
+    /** Shift + C in Hover: drop without slowing for the ground. */
+    dropSpeed: 22,
+    /** Touching down at least this fast is a hard landing, which holds before moving again. */
+    hardSpeed: 8,
+    hardHold: 1.2,
+    /** A dive from Flight lands if it is no faster than this into and along the surface. */
+    maxDiveSpeed: 100,
+    maxDiveSlide: 40,
+    /** Most speed along the ground that survives a touchdown, and how long it runs out. */
+    keepSpeed: 12,
+    runOutTime: 1.2,
   },
   impact: {
     /** Speed into the surface, excluding motion parallel to it. */
@@ -102,11 +116,12 @@ export const tuning = {
     assistMaxAngle: 60,
   },
   roll: {
+    /** Fastest roll back to upright. */
     rate: 200,
     /** Bank at full turn rate, and how fast it builds. */
     maxBank: 60,
     bankResponse: 5,
-    /** Roll rate back to upright per degree of tilt, when not rolling or pitching. */
+    /** Roll rate back to upright per degree of tilt, when not pitching. */
     levelGain: 2,
   },
   manoeuvres: {
@@ -126,6 +141,14 @@ export const tuning = {
     gravity: 9.81,
     /** Bound excess speed to this many seconds of gravitational acceleration. */
     gainTime: 3,
+  },
+  landingDust: {
+    duration: 0.9,
+    startRadius: 0.4,
+    radius: 5,
+    lift: 0.04,
+    opacity: 0.75,
+    colour: '#d8cfc0',
   },
   boostEffects: {
     ringDuration: 0.45,

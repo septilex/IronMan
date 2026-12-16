@@ -5,7 +5,8 @@ import { suitTuning } from './suitTuning';
 const lights = suitTuning.lights;
 
 // A hexagonal bezel follows the local curvature. Account for narrowing surfaces at the collar.
-export function accentLight(mesh: Sculpt, at: Surface, angle: number, y: number, tilt: number, base: number) {
+export function accentLight(mesh: Sculpt, at: Surface, angle: number, y: number, tilt: number, base: number,
+                            tail = 0) {
   const { slitWidth, slitLength, border, bezelHeight } = lights;
   const a = at(angle-0.5,y,0), b = at(angle+0.5,y,0);
   const mmPerDegree = Math.hypot(b[0]-a[0], b[2]-a[2]);
@@ -22,6 +23,13 @@ export function accentLight(mesh: Sculpt, at: Surface, angle: number, y: number,
   mesh.grid(6,1,(u,v)=>ring(u,border*(1-v),top+v*bezelHeight/2),'grey',true);
   mesh.grid(6,1,(u,v)=>v ? surface(0,0,top+bezelHeight) : ring(u,0,top+bezelHeight/2),
     'accent',true,false,true);
+  // A thin slit of light trails up from the lens.
+  if (tail) {
+    const from = slitLength/2+border, point = (u: number, v: number, h: number) =>
+      surface((u-0.5)*MathUtils.lerp(4,1.5,v),from+v*tail,h);
+    mesh.grid(1,3,(u,v)=>point(u*2.4-0.7,v*1.06,base+0.5),'gap');
+    mesh.grid(1,3,(u,v)=>point(u,v,base+1.4),'accent');
+  }
 }
 
 export function palmLight(mesh: Sculpt, glove: Surface) {

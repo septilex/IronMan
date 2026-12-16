@@ -1,52 +1,46 @@
 import { MathUtils } from 'three/webgpu';
 import { Sculpt } from './sculpt';
 import { suitTuning } from './suitTuning';
+import { along, type Curve } from './torsoShape';
 import { accentLight, palmLight, soleLight } from './lights';
 
 const { smoothstep } = MathUtils;
 const size = suitTuning.proportions;
 
 export function shoulder(mesh: Sculpt) {
-  const cap = mesh.loft([
-    [-127,34,47,0,24],[-107,61,69,0,20],[-77,77,88,0,16],
-    [-45,86,99,0,8],[-5,88,105],[24,83,98,0,-7],[46,76,88,0,-14],
-    [62,66,77,0,-19],[74,51,65,0,-23],[82,34,46,0,-26],[87,0,0,0,-34],
-  ],40,'shell');
-  // The pauldron dips down over the outside of the arm, leaving the armpit open.
-  for (const y of [-113,-96]) {
-    mesh.band(cap,90,134,t=>{
-      const sweep = 58*smoothstep(Math.abs(t),0.04,0.73);
-      return [y+sweep,y+22+sweep];
-    },6,y===-113?'edge':'shell',40);
-  }
-  mesh.band(cap,90,139,t=>[-80+53*smoothstep(Math.abs(t),0.03,0.68),75-39*t*t],6,'plate',48);
+  const cap = Sculpt.through([
+    [-150,58,66,0,14],[-124,62,71,0,14],[-90,67,77,0,12],
+    [-50,76,88,0,8],[-8,84,99],[22,83,97,0,-9],[46,75,88,0,-21],
+    [64,63,77,0,-33],[78,48,64,0,-45],[88,30,46,0,-56],[94,0,0,0,-66],
+  ]);
+  // The cap dips to a point over the outside of the arm and lifts clear of the armpit.
+  mesh.skin(cap,44,20,a=>along(capEdge,around(a)),()=>94,'shell',9);
 }
+/** Lower edge of the shoulder: degrees from straight ahead, going round the outside of the arm. */
+const capEdge: Curve = [[-90,-30],[-40,-72],[0,-80],[30,-98],[72,-136],[100,-136],[140,-102],[165,-74],[205,-60],[270,-30]];
+const around = (angle: number) => MathUtils.euclideanModulo(angle+90,360)-90;
 
 export function upperArm(mesh: Sculpt) {
   const arm = mesh.loft([
-    [-365,24,24],[-353,45,42],[-331,52,52],[-302,53,59],
-    [-273,56,68,4],[-236,65,78,6],[-202,68,81,5],[-161,69,79],
-    [-115,65,77],[-68,61,69],[-26,51,60],[2,29,38],
+    [-365,24,24],[-353,44,42],[-331,50,50],[-302,52,57],
+    [-273,56,64,3],[-236,61,70,5],[-202,64,72,5],[-161,66,73,2],
+    [-115,65,73],[-68,61,70],[-26,48,56],[2,29,38],
   ],32,'shell',0.94);
-  mesh.plate(arm,[[-66,-164],[-11,-101],[35,-123],[45,-192],[18,-266],
-    [-13,-302],[-43,-267]],9,'plate',0,0.32,0.5);
-  mesh.plate(arm,[[112,-133],[173,-119],[211,-169],[192,-269],[150,-307],[110,-238]],8,'shell',0,0.29);
-  mesh.band(arm,90,93,t=>[-232+55*t*t,-207+60*t*t],5,'shell',24);
-  mesh.band(arm,90,109,t=>[-210+60*t*t,-96+37*t*t],7,'shell',24);
-  mesh.band(arm,180,99,t=>[-353+39*t*t,-275+29*t*t],7,'shell',24);
-  mesh.plate(arm,[[46,-237],[74,-205],[103,-223],[115,-253],[83,-300],[65,-276]],5,'plate',5);
-  accentLight(mesh,arm,64,-187,-18,9);
+  // One clean biceps plate and one over the triceps. Everything finer is in the finish map.
+  mesh.plate(arm,[[-58,-100],[-20,-78],[18,-88],[44,-180],[46,-262],[22,-310],[-18,-312],[-56,-235]],4,'plate',0,0.2,0.25);
+  mesh.plate(arm,[[122,-236],[165,-216],[212,-236],[218,-296],[170,-334],[128,-312]],3.5,'plate',0,0.2,0.2);
+  accentLight(mesh,arm,78,-172,-8,1,24);
 }
 
 export function forearm(mesh: Sculpt) {
   const arm = mesh.loft([
     [-292,33,34],[-271,37,38],[-247,38,40],[-210,41,46],
-    [-163,47,52],[-118,55,61],[-81,60,67],[-50,61,67],
-    [-21,56,61],[7,50,55],[31,38,44],[42,19,23],
+    [-163,47,52],[-118,54,60],[-81,58,64],[-50,58,64],
+    [-21,53,58],[7,47,52],[31,38,44],[42,19,23],
   ],32,'shell');
   mesh.plate(arm,[[14,-64],[65,11],[111,5],[147,-78],[122,-155],
-    [98,-266],[66,-253],[51,-160]],8,'plate',0,0.23);
-  mesh.plate(arm,[[126,6],[161,38],[210,29],[239,-40],[204,-109],[164,-94]],8,'shell');
+    [98,-266],[66,-253],[51,-160]],5,'plate',0,0.23);
+  mesh.plate(arm,[[126,6],[161,38],[210,29],[239,-40],[204,-109],[164,-94]],5,'shell');
   mesh.plate(arm,[[-64,-51],[-25,-20],[12,-58],[24,-153],[-6,-244],[-45,-128]],6,'plate');
   mesh.band(arm,90,180,t=>[-278+7*t*t,-234-20*t*t],5,'shell');
 }
@@ -73,11 +67,13 @@ export function hand(mesh: Sculpt) {
       ring(0.42,11*jointInset),ring(0.4,11),ring(0.16,12),ring(0.11,11*jointInset),
       ring(0.08,12),ring(0,12)],10,row =>
         [3,4,7,8,11].includes(row) ? 'gap' : row>=9 ? 'gold' : 'red');
-    mesh.finger(first,fingerRest.knuckle,length*fingerLength,z,fingerRest.curl);
+    mesh.finger(first,fingerRest.knuckle,length*fingerLength,z,fingerRest.curl,x);
   }
+  const thumb = mesh.vertexCount;
   mesh.loft([[-126,7,8,94,-48],[-119,13,13,93,-45],[-99,14,15,86,-35],
     [-96,12,13,84,-33],[-91,15,16,82,-31],[-66,19,22,64,-25],
     [-47,20,24,44,-17],[-24,13,15,31,-10]],14,'plate');
+  mesh.foldThumb(thumb);
 }
 
 export function stanceOffset(y: number) {
@@ -87,36 +83,24 @@ export function stanceOffset(y: number) {
 
 export function thigh(mesh: Sculpt) {
   const leg = mesh.loft([
-    [507,43,46,6],[532,64,72,6],[568,69,78,6],[615,74,88,6],
-    [663,81,95,6],[713,89,104,6],[771,95,109,6],[833,96,113,4],
-    [889,94,109,0],[941,89,101,-3],[983,78,88,-7],[1018,59,68,-8],[1043,27,32,-7],
+    [498,0,0,6],[501,18,20,6],[508,34,38,6],[532,57,65,6],[552,63,72,6],[575,67,77,6],[615,74,88,6],
+    [663,81,95,6],[713,89,104,6],[771,95,109,6],[833,98,113,4],
+    [889,98,114,-4],[941,94,109,-6],[983,88,98,-6],[1018,83,89,-6],[1045,71,75,-6],[1066,52,55,-6],[1084,0,0,-6],
   ].map(([y,w,d,z])=>[y!,w!,d!,z,stanceOffset(y!)]),36,'shell',0.91);
-  // The front panel is cut directly into this surface by the finish map.
-  accentLight(mesh,leg,-10,849,-3,1);
-  mesh.plate(leg,[[21,910],[51,973],[100,885],[95,724],[59,610],[38,701]],6,'shell');
-  mesh.plate(leg,[[108,879],[170,925],[214,889],[199,720],[155,599],[124,699]],5,'shell');
-  mesh.band(leg,180,85,t=>[529-13*t*t,621-53*t*t],5,'shell');
+  // All panels are cut into this surface by the finish map.
+  accentLight(mesh,leg,41,906,0,1,26);
 }
 
 export function shin(mesh: Sculpt) {
   const leg = mesh.loft([
     [79,41,44,0],[116,45,49,0],[150,45,51,0],[194,46,55,-3],
     [240,51,64,-8],[290,60,75,-12],[347,70,85,-15],[391,72,86,-14],
-    [430,70,80,-10],[466,64,71,-4],[506,65,72,4],[542,69,77,8],
-    [570,66,71,9],[596,55,56,11],[615,32,39,12],
+    [430,70,80,-10],[466,64,71,-4],[506,63,70,4],[542,61,70,7],
+    [570,59,67,8],[590,54,61,9],[606,43,50,10],[616,29,35,10],[622,14,17,10],[624,0,0,10],
   ].map(([y,w,d,z])=>[y!,w!,d!,z,stanceOffset(y!)]),36,'shell');
-  mesh.plate(leg,[[-63,419],[-14,374],[14,374],[63,419],[49,240],
-    [24,155],[-24,155],[-49,240]],6,'plate',0,0.22,0.5);
-  mesh.plate(leg,[[112,426],[158,488],[205,477],[238,405],[208,244],
-    [179,213],[137,253]],7,'plate',0,0.26);
-  mesh.plate(leg,[[141,292],[177,334],[217,303],[201,161],[157,152]],6,'shell',3);
-  for (const y of [402,425,448]) {
-    mesh.band(leg,0,113,t=>[y+85*smoothstep(Math.abs(t),0.03,0.89),
-      y+29+83*smoothstep(Math.abs(t),0.03,0.89)],7,'plate');
-  }
-  mesh.plate(leg,[[-57,559],[-36,614],[36,614],[57,559],[32,483],
-    [13,454],[-13,454],[-32,483]],13*suitTuning.armour.knee,'plate',0,0.24,0.48);
-  mesh.band(leg,0,180,t=>[126+23*t*t,151+27*t*t],5,'shell');
+  // A long smooth kneecap that runs up over the joint.
+  mesh.plate(leg,[[-34,606],[8,612],[42,594],[40,546],[14,464],[-8,474],[-28,540]],6,'plate',0,0.2,0.3);
+  mesh.band(leg,0,180,t=>[126+23*t*t,151+27*t*t],3,'shell');
 }
 
 export function boot(mesh: Sculpt) {

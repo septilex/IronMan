@@ -94,17 +94,37 @@ export async function createCollisionWorld(
     };
   }
 
+  /** Feet first onto a gentle surface: stand on it, keeping some speed along it. */
+  function touchDown(suit: SuitState, contact: Vector3, normal: Vector3, t: Tuning): SuitState | null {
+    const { skin } = t.collision;
+    const { maxSlope, hardSpeed, maxDiveSpeed, maxDiveSlide, keepSpeed } = t.landing;
+    if (!walkable(normal, maxSlope)) return null;
+    const speed = -suit.velocity.dot(normal);
+    const along = suit.velocity.clone().addScaledVector(normal, speed).setY(0);
+    // Skimming the ground in Flight still slides. Only a real dive lands.
+    const dive = suit.mode === 'Flight' && speed >= hardSpeed && speed <= maxDiveSpeed &&
+      along.length() <= maxDiveSlide;
+    if (!dive && suit.mode !== 'Landing' && !(suit.mode === 'Hover' && speed > 0)) return null;
+    const gap = landingHeight(contact, t.landing);
+    if (gap > skin * 2) return null;
+    return {
+      ...suit, position: contact.clone().setY(contact.y - gap), velocity: along.clampLength(0, keepSpeed),
+      mode: 'Grounded', modeTime: 0, bank: 0, aimOnNose: false, touchdown: { speed },
+    };
+  }
+
   function airborne(suit: SuitState, t: Tuning, dt: number): SuitState {
     const { skin } = t.collision;
     const delta = suit.velocity.clone().multiplyScalar(dt);
     let { position, normal } = sweep(suit.position, delta, skin);
     if (!normal) return { ...suit, position };
+    const landed = touchDown(suit, position, normal, t);
+    if (landed) return landed;
     let { hard, velocity } = contactVelocity(suit.velocity, normal, t.impact);
 
     // When already touching a wall, held input may push back into it every tick.
     // Sweep the tangent from rest at that contact, stopping at any new obstacle.
-    const touchingDown = suit.mode === 'Landing' && walkable(normal, t.landing.maxSlope);
-    if (!hard && !touchingDown && position.equals(suit.position)) {
+    if (!hard && position.equals(suit.position)) {
       const slide = sweep(position, velocity.clone().multiplyScalar(dt), skin);
       if (!slide.normal) return { ...suit, position: slide.position, velocity };
       position = slide.position;
@@ -114,14 +134,6 @@ export async function createCollisionWorld(
     if (hard) {
       return { ...suit, position, velocity, mode: 'Impact', modeTime: 0, bank: 0, aimOnNose: false };
     }
-    if (suit.mode === 'Landing' && walkable(normal, t.landing.maxSlope)) {
-      const gap = landingHeight(position, t.landing);
-      if (gap <= skin * 2) {
-        position.y -= gap;
-        return { ...suit, position, velocity: new Vector3(), mode: 'Grounded', modeTime: 0 };
-      }
-    }
-
     return { ...suit, position, velocity };
   }
 

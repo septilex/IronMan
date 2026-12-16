@@ -27,6 +27,23 @@ export function cycle(time: number, short: number, long: number, duration: numbe
   return (first ? 1 : -1)*Math.sin(Math.PI*p)**2;
 }
 
+type Style = 'thrust' | 'tall' | 'poised';
+/** One lap of rests. `right` swaps the sides over. Neighbours differ in style or side, never
+ * both, and six ordinary rests separate the rarer poised ones. */
+const lap: readonly { style: Style; right: boolean }[] = [
+  ['thrust',0],['thrust',1],['poised',1],['tall',1],['tall',0],['thrust',0],['thrust',1],
+  ['tall',1],['tall',0],['poised',0],['thrust',0],['thrust',1],['tall',1],['tall',0],
+].map(([style,right]) => ({ style: style as Style, right: right === 1 }));
+
+/** How much of each style shows, and which side leads, easing over the end of every rest. */
+function restAt(time: number) {
+  const t = Math.max(0,time), index = Math.floor(t/motion.restSeconds);
+  const now = lap[index%lap.length]!, next = lap[(index+1)%lap.length]!;
+  const p = smoothstep(t-index*motion.restSeconds,motion.restSeconds-motion.swapSeconds,motion.restSeconds);
+  const share = (style: Style) => lerp(Number(now.style === style),Number(next.style === style),p);
+  return { swap: lerp(Number(now.right),Number(next.right),p), tall: share('tall'), poised: share('poised') };
+}
+
 interface HoverLimb {
   chain: LimbChain;
   fingers: number[];
@@ -86,7 +103,7 @@ export class StaticHover {
   }
 
   reset() {
-    this.weight = 0;
+    this.weight = this.jets.tall = this.jets.poised = 0;
     for (const {chain,fingers,shoulderY} of this.limbs) {
       chain.collarbone.position.y = shoulderY;
       chain.collarbone.quaternion.identity();
@@ -103,8 +120,12 @@ export class StaticHover {
     }
     this.weight = w;
     const time = motion.enabled ? lerp(this.previousAge,this.age,alpha) : 0;
-    const swap = cycle(time,motion.swapMin,motion.swapMax,motion.swapSeconds,true);
-    const legSwap = cycle(time-motion.legDelay,motion.swapMin,motion.swapMax,motion.swapSeconds,true);
+    // The legs follow the arms and chest a moment later.
+    const {swap,tall,poised} = restAt(time), late = restAt(time-motion.legDelay), legSwap = late.swap;
+    const mix = (thrust: number, upright: number, rare: number) => thrust*(1-tall-poised)+upright*tall+rare*poised;
+    const hanging = tall+poised;
+    this.jets.tall = tall;
+    this.jets.poised = poised;
     const glance = cycle(time,motion.lookMin,motion.lookMax,motion.lookSeconds);
     const breath = Math.sin(tau*motion.breathHz*time);
     const { hips, spine, neck } = this.rig;
@@ -116,9 +137,13 @@ export class StaticHover {
     const pelvis = -balance.hipTilt*shift*(1-2*legSwap);
     const ribs = balance.ribTilt*shift*(1-2*swap);
     hips.rotateOnAxis(Z,degToRad(w*pelvis));
-    setJoint(this.chest,-h.spineForward+motion.breathLean*breath,h.spineLeft*(1-2*swap),ribs-pelvis);
+    const s = h.tall, o = h.poised;
+    const turned = 1-2*swap;
+    setJoint(this.chest,-mix(h.spineForward,s.spineForward,o.spineForward)+motion.breathLean*breath,
+      mix(h.spineLeft,s.spineLeft,o.spineLeft)*turned,ribs-pelvis);
     spine.quaternion.slerp(this.chest,w);
-    setJoint(this.target,-h.headDown+motion.chinLift*Math.abs(glance),-h.headRight*(1-2*swap)+motion.lookAngle*glance,0);
+    setJoint(this.target,-mix(h.headDown,s.headDown,o.headDown)+motion.chinLift*Math.abs(glance),
+      -mix(h.headRight,s.headRight,o.headRight)*turned+motion.lookAngle*glance,0);
     neck.quaternion.slerp(this.target,w);
 
     for (const {chain,fingers,shoulderY} of this.limbs) {
@@ -130,7 +155,6 @@ export class StaticHover {
       const pulse = left
         ? cycle(time,motion.correctionMin,motion.correctionMax,motion.correctionSeconds)
         : cycle(time,motion.correctionMax,motion.correctionMin,motion.correctionSeconds);
-      this.jets.correction(sign,pulse);
       const drop = lerp(a.collarDrop,b.collarDrop,side);
       collarbone.position.y = shoulderY + w*breath*motion.shoulderLiftMm;
       collarbone.quaternion.setFromAxisAngle(Z,-sign*degToRad(drop*w));
@@ -158,32 +182,44 @@ export class StaticHover {
       const limit = suitTuning.animation.limits;
       const maxRoll = degToRad(Math.max(0,limit.shoulder.twist-motion.rollMargin));
       const roll = clamp(Math.atan2(z,-x)-Math.asin(clamp(ratio,-1,1)),-maxRoll,maxRoll);
-      arm.quaternion.slerp(this.target.multiply(this.inverse.setFromAxisAngle(Y,roll)),w);
-      elbow.quaternion.slerp(this.target.setFromAxisAngle(X,flexion),w);
+      this.target.multiply(this.inverse.setFromAxisAngle(Y,roll));
+      // Palms that are not holding him up need no solving: their angles are used as they are.
+      const c = s.left, d = s.right;
+      const hang = (key: keyof typeof c) => hanging &&
+        (lerp(c[key],d[key],side)*tall+lerp(o.left[key],o.right[key],side)*poised)/hanging;
+      arm.quaternion.slerp(this.target.slerp(setJoint(this.inverse,hang('shoulderForward'),hang('armRoll'),hang('shoulderOut')),hanging),w);
+      elbow.quaternion.slerp(this.target.setFromAxisAngle(X,lerp(flexion,degToRad(hang('elbow')),hanging)),w);
       this.down.applyAxisAngle(Y,-roll).applyAxisAngle(X,-flexion);
       const twist = Math.atan2(this.down.z,-this.down.x);
       const maxTwist = degToRad(Math.max(0,limit.forearm.twist-motion.rollMargin));
-      lowerArm.quaternion.slerp(this.target.setFromAxisAngle(Y,clamp(twist,-maxTwist,maxTwist)),w);
+      lowerArm.quaternion.slerp(this.target.setFromAxisAngle(Y,lerp(clamp(twist,-maxTwist,maxTwist),degToRad(hang('palmTurn')),hanging)),w);
       const bend = Math.asin(clamp(-this.down.y,-1,1));
-      wrist.quaternion.slerp(this.target.setFromAxisAngle(Z,bend),w);
+      wrist.quaternion.slerp(this.target.setFromAxisAngle(Z,lerp(bend,degToRad(hang('wristBack')),hanging)),w);
+      const clench = hanging*hang('clench'), open = w*(1-clench);
       const curl = lerp(a.fingerCurl,b.fingerCurl,side)+motion.fingerFlex*pulse;
-      fingers[0] = w;
-      fingers[1] = w*Math.tan(degToRad(curl));
-      fingers[2] = w*(lerp(a.fingerSpread,b.fingerSpread,side)-suitTuning.armour.fingerSpread);
+      this.jets.hand(sign,pulse,1-clench);
+      fingers[0] = open;
+      fingers[1] = open*Math.tan(degToRad(curl));
+      fingers[2] = open*(lerp(a.fingerSpread,b.fingerSpread,side)-suitTuning.armour.fingerSpread);
+      fingers[3] = w*clench;
 
       // Remove the sculpt's built-in A-stance before measuring hip abduction.
       const size = suitTuning.proportions;
       const rest = Math.atan2((size.ankleSpacing-size.hipSpacing)/2,suitTuning.pivots.hips-suitTuning.pivots.ankle);
       socket.quaternion.setFromAxisAngle(Z,(-sign*rest-degToRad(pelvis))*w);
       const lift = shift*(1-leg);
-      setJoint(this.target,lerp(a.hipForward,b.hipForward,leg)+lift*balance.kneeLift,0,lerp(a.hipOut,b.hipOut,leg));
+      const stand = (key: 'hipForward' | 'hipOut' | 'knee' | 'toesDown', extra = 0) =>
+        (lerp(a[key],b[key],leg)+extra)*(1-late.tall-late.poised)+lerp(c[key],d[key],leg)*late.tall+
+        lerp(o.left[key],o.right[key],leg)*late.poised;
+      setJoint(this.target,stand('hipForward',lift*balance.kneeLift),0,stand('hipOut'));
       hip.quaternion.slerp(this.target,w);
-      knee.quaternion.slerp(this.target.setFromAxisAngle(X,-degToRad(lerp(a.knee,b.knee,leg)+lift*balance.kneeFold)),w);
-      ankle.quaternion.slerp(this.target.setFromAxisAngle(X,-degToRad(lerp(a.toesDown,b.toesDown,leg))),w);
+      knee.quaternion.slerp(this.target.setFromAxisAngle(X,-degToRad(stand('knee',lift*balance.kneeFold))),w);
+      ankle.quaternion.slerp(this.target.setFromAxisAngle(X,-degToRad(stand('toesDown'))),w);
     }
   }
 
-  updateJets(root: Object3D, backward: MovingBackward, sideways: MovingSideways) {
-    this.jets.render(root,this.weight,this.worldAligned,backward,sideways);
+  updateJets(root: Object3D, backward: MovingBackward, sideways: MovingSideways, approach: number) {
+    this.jets.approach = approach;
+    this.jets.render(root,Math.max(this.weight,approach),this.worldAligned,backward,sideways);
   }
 }

@@ -48,21 +48,22 @@ it('reproduces the starting hover angles with balance and motion off', () => {
     balance.strength = 0;
     motion.enabled = false;
     advance(idle);
-    expect(angles('spine','chest').distanceTo(new Vector3(0,2,0))).toBeLessThan(1e-6);
-    expect(angles('neck','head').distanceTo(new Vector3(-10,-8,0))).toBeLessThan(1e-6);
-    for (const side of ['left','right']) {
-      const left = side === 'left';
-      expect(angles(side+'Collarbone').z).toBeCloseTo(left ? 5 : -2);
-      expect(angles(side+'UpperArm').z).toBeCloseTo(left ? 20 : 28);
-      expect(angles(side+'UpperArm').x).toBeCloseTo(left ? 10 : -10);
-      expect(angles(side+'Elbow').x).toBeCloseTo(left ? 25 : 15);
-      expect(angles(side+'Hand').z).toBeCloseTo(left ? 61 : 53);
+    const h = suitTuning.poses.staticHover;
+    expect(angles('spine','chest').distanceTo(new Vector3(-h.spineForward,h.spineLeft,0))).toBeLessThan(0.02);
+    expect(angles('neck','head').distanceTo(new Vector3(-h.headDown,-h.headRight,0))).toBeLessThan(1e-6);
+    for (const side of ['left','right'] as const) {
+      const pose = h[side];
+      expect(angles(side+'Collarbone').z).toBeCloseTo(side === 'left' ? pose.collarDrop : -pose.collarDrop);
+      expect(angles(side+'UpperArm').z).toBeCloseTo(pose.shoulderOut);
+      expect(angles(side+'UpperArm').x).toBeCloseTo(pose.shoulderForward);
+      expect(angles(side+'Elbow').x).toBeCloseTo(pose.elbow);
+      expect(angles(side+'Hand').z).toBeCloseTo(pose.wristBack);
       const glove = root.getObjectByName(side+'Hand shell') as Mesh;
-      expect(glove.morphTargetInfluences![1]).toBeCloseTo(Math.tan(MathUtils.degToRad(left ? 20 : 15)));
-      expect(angles(side+'Thigh').x).toBeCloseTo(left ? 5 : -5);
-      expect(angles(side+'Thigh').z).toBeCloseTo(6);
-      expect(angles(side+'Shin').x).toBeCloseTo(left ? -30 : -18);
-      expect(angles(side+'Foot').x).toBeCloseTo(left ? -28 : -25);
+      expect(glove.morphTargetInfluences![1]).toBeCloseTo(Math.tan(MathUtils.degToRad(pose.fingerCurl)));
+      expect(angles(side+'Thigh').x).toBeCloseTo(pose.hipForward);
+      expect(angles(side+'Thigh').z).toBeCloseTo(pose.hipOut);
+      expect(angles(side+'Shin').x).toBeCloseTo(-pose.knee);
+      expect(angles(side+'Foot').x).toBeCloseTo(-pose.toesDown);
     }
     expect(animation.limits.hits.size).toBe(0);
   } finally {
@@ -71,7 +72,7 @@ it('reproduces the starting hover angles with balance and motion off', () => {
   }
 });
 
-it('swaps support twice with vertical palms, relaxed shoulders and no joint stops, then releases into moving hover', () => {
+it('drifts through a lap of rests, with the poised one rare, then releases into moving hover', () => {
   const state: SuitState = { ...idle, mode: 'Hover' };
   const before = JSON.stringify(state);
   const base = { ...stats };
@@ -80,24 +81,32 @@ it('swaps support twice with vertical palms, relaxed shoulders and no joint stop
   const palms = ['left','right'].map(side => root.getObjectByName(side+'Hand emitter')!);
   const down = new Vector3(0,-1,0), v = new Vector3();
   const y = (name: string) => root.getObjectByName(name)!.getWorldPosition(v).y;
-  let low = Infinity, high = -Infinity, worst = 0, swaps = 0, previous = 0;
+  const { restSeconds, swapSeconds, legDelay } = suitTuning.poses.staticHover.motion;
+  const rests: string[] = [];
+  let low = Infinity, high = -Infinity, worst = 0, step = 0;
   let clearance = Infinity, warnings = 0;
+  const bones = ['leftUpperArm','rightElbow','leftForearm','rightHand','leftThigh','rightShin'].map(n => root.getObjectByName(n)!);
+  let last: Quaternion[] | null = null;
   advance(state);
-  for (let i = 0; i < 17/TICK_DT; i++) {
+  for (let i = 0; i < (14*restSeconds-1)/TICK_DT; i++) {
     advance(state,TICK_DT);
     root.updateMatrixWorld(true);
-    for (const lens of palms) {
-      worst = Math.max(worst,v.set(-1,0,0).transformDirection(lens.matrixWorld).distanceTo(down));
+    if (last) bones.forEach((bone,j) => { step = Math.max(step,MathUtils.radToDeg(bone.quaternion.angleTo(last![j]!))); });
+    last = bones.map(bone => bone.quaternion.clone());
+    // Settled: after the late legs have finished one change and before the next begins.
+    const t = settings.blendSeconds+(i+1)*TICK_DT, into = t%restSeconds, rest = Math.floor(t/restSeconds);
+    if (into > legDelay+0.1 && into < restSeconds-swapSeconds-0.1) {
+      const firing = root.children.filter(node => node.visible &&
+        (node.name === 'hover exhaust' ? node.scale.y > 0.2 : node.name.endsWith(' plume') && node.scale.y > 0.05)).length;
+      if (firing === 4) for (const lens of palms) {
+        worst = Math.max(worst,v.set(-1,0,0).transformDirection(lens.matrixWorld).distanceTo(down));
+      }
+      rests[rest] = (y('leftFoot') > y('rightFoot') ? 'left' : 'right')+' '+firing;
     }
     low = Math.min(low,hips.position.y);
     high = Math.max(high,hips.position.y);
     for (const side of ['left','right']) {
       clearance = Math.min(clearance,y(side+'Shoulder')-y(side+'Hand'));
-    }
-    const difference = y('leftHand')-y('rightHand');
-    if (Math.abs(difference) > 0.05) {
-      if (previous*difference < 0) swaps++;
-      previous = difference;
     }
     warnings += animation.limits.hits.size;
   }
@@ -105,14 +114,19 @@ it('swaps support twice with vertical palms, relaxed shoulders and no joint stop
   expect(warnings).toBe(0);
   expect(clearance).toBeGreaterThan(0.2);
   expect(high-low).toBeCloseTo(60,1);
-  expect(swaps).toBe(2);
+  // Level palms fire 4, standing tall 2, and the open hand of the poised rest makes 3.
+  expect(rests).toEqual([
+    'left 4','right 4','right 3','right 2','left 2','left 4','right 4',
+    'right 2','left 2','left 3','left 4','right 4','right 2','left 2',
+  ]);
+  expect(step).toBeLessThan(2);
   expect(JSON.stringify(state)).toBe(before);
   expect(stats.drawCalls).toBe(base.drawCalls+4);
   expect(stats.triangles).toBe(base.triangles+8);
   advance({...state,velocity:new Vector3(0,0,-4)},1);
   expect(animation.hover.weight).toBe(0);
   expect(stats).toEqual(base);
-  expect((root.getObjectByName('leftHand shell') as Mesh).morphTargetInfluences).toEqual([0,0,0]);
+  expect((root.getObjectByName('leftHand shell') as Mesh).morphTargetInfluences).toEqual([0,0,0,0]);
   expect(root.getObjectByName('rightCollarbone')!.quaternion.w).toBe(1);
 });
 
@@ -246,7 +260,8 @@ it('steers sideways with the limbs: small roll, level head, smooth right, left, 
   ],(keys,tick,state) => {
     roll = Math.max(roll,Math.abs(tiltOf('hips')));
     chest = Math.max(chest,Math.abs(tiltOf('chest')));
-    head = Math.max(head,Math.abs(tiltOf('head')));
+    // At rest he may cock his head. Steering has to level it.
+    if (keys.length) head = Math.max(head,Math.abs(tiltOf('head')));
     const up = new Vector3(0,1,0).applyQuaternion(state.orientation);
     physical = Math.max(physical,MathUtils.radToDeg(Math.abs(Math.atan2(up.x,up.y))));
     warnings += animation.limits.hits.size;
@@ -341,10 +356,10 @@ it('blends forced poses at quarter speed and continues without a jump on interru
 });
 
 it('selects locomotion, speed bands, braking and contact poses from flight state', () => {
-  const moving = { ...idle, velocity: new Vector3(0, 0, -4) };
+  const moving = { ...idle, velocity: new Vector3(0, 0, -tuning.ground.walkSpeed) };
   advance(moving);
   expect(animation.weights.Walk).toBe(1);
-  advance(moving, settings.blendSeconds, controls(['ShiftLeft']));
+  advance({ ...idle, velocity: new Vector3(0, 0, -tuning.ground.runSpeed) });
   expect(animation.weights.Run).toBe(1);
   for (const [band, name] of [['cruise', 'Cruise'], ['fast', 'Fast'], ['boost', 'Boost']] as const) {
     advance({ ...idle, mode: 'Flight', velocity: new Vector3(0, 0, -tuning.speed[band]) });
@@ -352,14 +367,137 @@ it('selects locomotion, speed bands, braking and contact poses from flight state
   }
   advance({ ...moving, mode: 'Flight', brakeTime: TICK_DT });
   expect(animation.weights.Braking).toBe(1);
-  for (const [speed, name] of [[1, 'SoftLanding'], [5, 'HardLanding']] as const) {
+  for (const [speed, name] of [[1.6, 'SoftLanding'], [15, 'HardLanding']] as const) {
     advance({ ...idle, mode: 'Landing', velocity: new Vector3(0, -speed, 0) });
     expect(animation.weights.Approach).toBe(1);
-    advance(idle);
+    const touchdown = { speed };
+    advance({ ...idle, touchdown });
     expect(animation.weights[name]).toBe(1);
-    advance(idle);
+    advance({ ...idle, touchdown, modeTime: 2 }, 1);
     expect(animation.weights.Idle).toBe(1);
   }
+});
+
+/** Run ground keys through the real controller, starting on open ground. */
+async function onGround(start: Partial<SuitState>, route: [string[],number][],
+                        watch: (state: SuitState, keys: string[], tick: number)=>void) {
+  const world = await createCollisionWorld(tuning,[]);
+  let state: SuitState = { ...createSuitState(new Vector3()), ...start };
+  for (let i=0; i<60; i++) advance(idle,TICK_DT);
+  try {
+    for (const [keys,frames] of route) {
+      for (let tick=1; tick<=frames; tick++) {
+        const input = controls(keys,tick === 1 ? keys : []);
+        state = stepSuit(state,input,tuning,world,TICK_DT);
+        root.position.copy(state.position);
+        root.quaternion.copy(state.orientation);
+        advance(state,TICK_DT,input);
+        root.updateMatrixWorld(true);
+        watch(state,keys,tick);
+      }
+    }
+  } finally { world.free(); }
+}
+
+it.each([
+  ['walk',['KeyW']],['run',['KeyW','ShiftLeft']],['run right',['KeyD','ShiftLeft']],['walk back',['KeyS']],
+] as const)('plants each foot on the ground and swings the opposite arm in a %s', async (_,held) => {
+  const v = new Vector3();
+  const last: Record<string, Vector3 | null> = { left: null, right: null };
+  const slips: number[] = [];
+  let lowest = Infinity, highest = -Infinity, warnings = 0, together = 0, frames = 0;
+  await onGround({},[[[...held],240]],(state,_keys,tick) => {
+    if (tick < 90) return;
+    warnings += animation.limits.hits.size;
+    const speed = Math.hypot(state.velocity.x,state.velocity.z);
+    const balls = ['left','right'].map(side =>
+      root.getObjectByName(side+'Foot')!.localToWorld(v.set(0,-105,-125)).clone());
+    balls.forEach((ball,i) => {
+      const side = i ? 'right' : 'left';
+      lowest = Math.min(lowest,ball.y);
+      highest = Math.max(highest,ball.y);
+      // The lower foot is the one carrying him.
+      const planted = ball.y < 0.02 && ball.y <= balls[1-i]!.y;
+      if (planted && last[side]) slips.push(Math.hypot(ball.x-last[side].x,ball.z-last[side].z)/TICK_DT/speed);
+      last[side] = planted ? ball : null;
+    });
+    const forward = (name: string) => -root.worldToLocal(root.getObjectByName(name)!.getWorldPosition(v)).z;
+    frames++;
+    if (held.length === 2 && held[0] === 'KeyW' || held[0] === 'KeyS') {
+      together += Math.sign((forward('leftElbow')-forward('rightElbow'))*(forward('leftShin')-forward('rightShin')));
+    }
+  });
+  slips.sort((a,b) => a-b);
+  expect(slips.length).toBeGreaterThan(20);
+  expect(slips[Math.floor(slips.length/2)]!).toBeLessThan(0.15);
+  expect(lowest).toBeGreaterThan(-0.04);
+  expect(highest).toBeGreaterThan(0.05);
+  expect(warnings).toBe(0);
+  expect(together/frames).toBeLessThanOrEqual(0);
+});
+
+it('takes a hard landing on one foot, one knee and one fist, then stands without sliding', async () => {
+  const v = new Vector3();
+  const at = (name: string) => root.getObjectByName(name)!.getWorldPosition(v).clone();
+  let foot: Vector3 | null = null, slide = 0, warnings = 0, age = 0, checked = false;
+  await onGround({ position: new Vector3(0,21,0), mode: 'Hover' },[[['KeyC','ShiftLeft'],180]],state => {
+    warnings += animation.limits.hits.size;
+    if (state.mode !== 'Grounded') return;
+    age = state.modeTime;
+    if (age > 0.5 && !checked) {
+      checked = true;
+      expect(animation.weights.HardLanding).toBe(1);
+      expect(at('leftShin').y).toBeLessThan(0.09); // knee joint, inside its armour
+      expect(at('leftFoot').y).toBeLessThan(0.16);
+      expect(at('rightFoot').y).toBeCloseTo(0.105,2);
+      const glove = root.getObjectByName('leftHand shell') as Mesh;
+      let knuckles = Infinity;
+      for (let i=0; i<glove.geometry.getAttribute('position').count; i++) {
+        knuckles = Math.min(knuckles,glove.localToWorld(glove.getVertexPosition(i,v)).y);
+      }
+      expect(Math.abs(knuckles)).toBeLessThan(0.01);
+      expect(at('head').y).toBeLessThan(1.2);
+    }
+    if (age > 0.2 && age < suitTuning.animation.hardHold+0.2) {
+      const now = at('rightFoot');
+      if (foot) slide = Math.max(slide,now.distanceTo(foot));
+      foot ??= now;
+    }
+  });
+  expect(checked).toBe(true);
+  expect(slide).toBeLessThan(0.01);
+  expect(warnings).toBe(0);
+  expect(age).toBeGreaterThan(1.3);
+  expect(animation.weights.Idle).toBe(1);
+  expect(at('head').y).toBeGreaterThan(1.6);
+});
+
+it('never snaps or hits a limit through random running, stopping, hopping and landing', async () => {
+  let seed = 977, warnings = '', step = 0, worst = '';
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  const route: [string[],number][] = Array.from({length:160},() => [
+    ['KeyW','KeyA','KeyS','KeyD','ShiftLeft','Space','KeyC'].filter(key => random() < (key === 'Space' ? 0.12 : 0.4)),
+    5+Math.floor(random()*50)]);
+  const bones = ['hips','spine','neck','leftThigh','rightThigh','leftShin','rightShin','leftUpperArm','rightUpperArm']
+    .map(name => root.getObjectByName(name)!);
+  const previous = bones.map(bone => bone.quaternion.clone());
+  let started = false;
+  const modes = new Set<string>();
+  await onGround({ position: new Vector3(0,9,0), mode: 'Hover' },route,state => {
+    modes.add(state.mode);
+    if (animation.limits.hits.size) warnings ||= state.mode+' '+[...animation.limits.hits].map(node => node.name);
+    bones.forEach((bone,i) => {
+      const turn = MathUtils.radToDeg(previous[i]!.angleTo(bone.quaternion));
+      if (started && state.mode !== 'Flight' && turn > step) { step = turn; worst = bone.name+' '+state.mode+' '+state.modeTime.toFixed(2)+' '+turn.toFixed(1)+' '+state.touchdown?.speed; }
+      previous[i]!.copy(bone.quaternion);
+    });
+    started = true;
+  });
+  expect(modes).toContain('Grounded');
+  expect(modes).toContain('Landing');
+  expect(warnings).toBe('');
+  // A sprinting knee really does swing about 1,100 degrees a second, 18 a tick.
+  expect(step,worst).toBeLessThan(20);
 });
 
 it('keeps weights convex and all joints finite and normalised over 10,000 random frames', () => {

@@ -1,52 +1,48 @@
 import { MathUtils } from 'three/webgpu';
-import { Sculpt, type Surface } from './sculpt';
+import { Sculpt, strip, type Surface } from './sculpt';
 import { suitTuning as settings } from './suitTuning';
 import { accentLight } from './lights';
+import {
+  along, aside, beltEdge, bellyFolds, breastEdge, foldRelief, lumbarFolds, ribEdge, torsoAt,
+} from './torsoShape';
 
 const shape = settings.armour;
+const { smoothstep } = MathUtils;
+const bump = (x: number, y: number, cx: number, cy: number, rx: number, ry: number) =>
+  Math.exp(-(((x-cx)/rx)**2)-(((y-cy)/ry)**2));
+
+/** Each part runs on up inside the one above, further at the back, so a deep bend opens no gap.
+ * The hidden part is drawn in to stay clear of the plate that covers it. */
+const overlap = (angle: number) => MathUtils.lerp(38,80,smoothstep(aside(angle),60,125));
+const tuckedIn = (y: number, edge: number) => -13*smoothstep(y-edge,4,24);
 
 export function pelvis(mesh: Sculpt) {
-  const skin = mesh.loft([
-    [903, 32, 38], [913, 80, 74], [932, 128, 92], [966, 158, 110],
-    [1005, 171, 115], [1040, 169, 110], [1082, 159, 102], [1122, 137, 91],
-  ], 48, 'shell', 0.86, (a, y, z) =>
-    z < 0 ? 17 * Math.sin(MathUtils.degToRad(a * 2)) ** 2 * MathUtils.smoothstep(1100-y, 0, 100) : 0);
-  mesh.plate(skin, [[-45,1075],[45,1075],[30,993],[10,931],[-10,931],[-30,993]], 5, 'shell');
-  for (const s of [-1, 1]) {
-    mesh.plate(skin, [[s*28,1074],[s*57,1111],[s*107,1095],[s*136,1054],
-      [s*115,981],[s*81,1021],[s*51,1032]], 6);
-  }
+  const at: Surface = (a,y,lift) => {
+    // Two full buttocks that meet in a shallow valley and tuck under at the fold.
+    const back = 180-aside(a);
+    const full = shape.glutes*bump(back,y,34,966,30,66) - 6*bump(back,y,0,985,9,60);
+    const curl = 1-smoothstep(y-along(hem,aside(a)),0,38);
+    return torsoAt(a,y,lift+full+tuckedIn(y,along(beltEdge,aside(a)))-shape.tuck*curl*curl*(0.35+0.65*(1-smoothstep(back,48,78))));
+  };
+  // The legs run up into the hips: the edge climbs from the groin to the hip bone, then dips
+  // again under each buttock.
+  const hem = [[0,888],[10,892],[20,914],[30,946],[42,983],[56,1012],[72,1030],[92,1030],[108,1000],
+    [122,960],[134,934],[146,922],[165,917],[180,921]] as const;
+  mesh.skin(at,96,30,a=>along(hem,aside(a)),a=>along(beltEdge,aside(a))+overlap(a),'shell',7);
+  mesh.grid(40,1,(u,v)=>{
+    const a = u*360, p = at(a,along(hem,aside(a)),-20);
+    return v ? [0,900,10,a] : p;
+  },'joint',true,true,true);
+  for (const s of [-1,1]) accentLight(mesh,at,180+s*64,1116,s*44,1,22);
 }
 
 export function abdomen(mesh: Sculpt) {
-  const skin = mesh.loft([
-    [1025,137,86],[1060,155,103],[1095,154,107],[1140,145,104],
-    [1180,143,102],[1215,150,106],[1255,163,111],[1295,176,117],
-    [1330,180,123],[1360,158,108],
-  ], 56, 'shell', 0.87);
-  // Interlocking chevrons sweep up around the obliques, with a short flat at the sternum.
-  for (const [y, h, sweep] of [[1064,64,111],[1123,67,112],[1186,52,104],[1232,113,86]] as const) {
-    mesh.band(skin, 0, 95, t => {
-      const side = MathUtils.smoothstep(Math.abs(t), 0.12, 0.91);
-      const dip = 13 * MathUtils.smoothstep(Math.abs(t), 0.18, 0.33);
-      return [y + side * sweep + dip, y + h + side * (sweep - h * 0.45) + dip];
-    }, 9 * shape.rib, 'shell', 48);
-  }
-  for (const y of [1050,1093,1136,1179,1222]) {
-    mesh.band(skin, 180, 78, t => {
-      const edge = MathUtils.smoothstep(Math.abs(t), 0.02, 0.7);
-      const sweep = Math.min(123,1320-y);
-      return [y + sweep * edge, y + 53 + (sweep-9) * edge];
-    }, 7 * shape.rib, 'plate', 40);
-  }
-  for (const s of [-1,1]) {
-    mesh.plate(skin, [[180+s*14,1072],[180+s*40,1157],[180+s*67,1162],
-      [180+s*91,1103],[180+s*81,1066],[180+s*50,1050]], 7, 'gold');
-    accentLight(mesh,skin,180+s*48,1108,-s*47,9);
-    mesh.plate(skin, [[s*28,1090],[s*23,1123],[s*49,1187],[s*80,1215],
-      [s*66,1131],[s*49,1080]], 6, 'gold', 8);
-    accentLight(mesh,skin,s*39,1121,-s*23,16);
-  }
+  const at: Surface = (a,y,lift) => {
+    const x = aside(a);
+    return torsoAt(a,y,lift+tuckedIn(y,along(ribEdge,x))+foldRelief(bellyFolds,x,y)+foldRelief(lumbarFolds,180-x,y));
+  };
+  mesh.skin(at,128,52,a=>along(beltEdge,aside(a)),a=>along(ribEdge,aside(a))+overlap(a),'shell',7,2.5);
+  for (const s of [-1,1]) accentLight(mesh,at,s*45,1096,s*8,2,24);
 }
 
 function reactor(mesh: Sculpt, at: Surface) {
@@ -59,98 +55,56 @@ function reactor(mesh: Sculpt, at: Surface) {
     const [px, py, z] = at(angle, h, 0);
     return [px, py, z + lift];
   };
-  const edge: [number,number][] = [[-0.51,0.28],[-0.34,0.51],[-0.18,0.44],
-    [0.18,0.44],[0.34,0.51],[0.51,0.28],[0.16,-0.47],[-0.16,-0.47]];
-  mesh.plate(face, edge, reactorRim, 'edge', 0, 0.25, 0);
-  mesh.plate(face, edge.map(([x,y])=>[x*0.88,y*0.88]), reactorRim*0.6, 'rim', reactorRim*0.87, 0.24, 0);
-  mesh.plate(face, edge.map(([x,y])=>[x*0.73,y*0.73]), reactorRim*0.3, 'core', reactorRim*1.43, 0.23, 0);
+  const edge: [number,number][] = [[-0.51,0.2],[-0.31,0.5],[-0.17,0.4],
+    [0.17,0.4],[0.31,0.5],[0.51,0.2],[0.19,-0.48],[-0.19,-0.48]];
+  mesh.plate(face, edge, reactorRim, 'edge', 0, 0.12, 0);
+  mesh.plate(face, edge.map(([x,y])=>[x*0.9,y*0.9]), reactorRim*0.5, 'rim', reactorRim*0.87, 0.12, 0);
+  mesh.plate(face, edge.map(([x,y])=>[x*0.78,y*0.78]), reactorRim*0.3, 'core', reactorRim*1.33, 0.12, 0);
 }
 
 export function chest(mesh: Sculpt) {
-  const skin = mesh.loft([
-    [1265,143,98],[1300,176,113],[1335,194,124],[1375,206,135],
-    [1410,212,143],[1450,219,150],[1480,222,149],[1520,220,140],
-    [1550,214,125],[1575,195,110],[1590,170,99],[1610,134,89],
-    [1631,91,77],[1640,66,62],
-  ], 64, 'shell', 0.8, (a, y, z) => {
-    const pec = Math.sin(MathUtils.degToRad(2 * a)) ** 2;
-    return z > 0 ? (6 + 14 * pec) * Math.exp(-(((y-1450)/100)**2)) * shape.pectoral : 0;
-  });
-  const lower = (t: number) => 1340 + 61 * MathUtils.smoothstep(Math.abs(t), 0.17, 0.38)
-    + 17 * Math.abs(t);
-  // Keep the reactor on the continuous breastplate, including the curvature of both pecs.
-  const breast: Surface = (a,y,lift) => skin(a,y,lift + 12 * shape.pectoral * settings.armour.relief);
-  mesh.grid(56, 12, (u,v) => {
-    const t = 2*u-1;
-    const y = MathUtils.lerp(lower(t), 1579 + 7 * t*t, v);
-    const rim = Math.min(MathUtils.smoothstep(v,0,0.12), MathUtils.smoothstep(1-v,0,0.12),
-      MathUtils.smoothstep(1-Math.abs(t),0,0.1));
-    return breast(t * (76 - 21*v*v), y, (rim-1) * 14 * shape.pectoral * settings.armour.relief);
-  }, 'plate');
-  reactor(mesh, breast);
-  for (const s of [-1,1]) {
-    mesh.plate(skin, [[s*19,1574],[s*32,1628],[s*70,1594],[s*56,1566]], 7, 'gold',0,0.31);
-    accentLight(mesh,skin,s*40,1596,-s*32,9);
-    mesh.plate(skin, [[s*14,1343],[s*26,1395],[s*64,1410],[s*42,1346],[s*26,1320]], 10, 'edge');
-    mesh.plate(skin, [[s*18,1345],[s*27,1387],[s*53,1401],[s*36,1344],[s*25,1330]], 6, 'gold', 10);
-    accentLight(mesh,skin,s*30,1360,s*42,18);
-    for (const y of [1268,1301,1334]) {
-      mesh.band(skin, s*73, 46, t => {
-        const side = MathUtils.smoothstep(t*s,-1,0.65);
-        return [y+53*side,y+49+48*side];
-      }, 8 * shape.rib, 'shell', 20);
-    }
-  }
-  back(mesh,skin);
-}
-
-function back(mesh: Sculpt, skin: Surface) {
-  const rear: Surface = (a,y,h) => skin(180+a,y,h);
-  // Build the centre as a ridge. Its cross-section also carries the small upper chevrons.
-  const width = (y: number) => 3 + 16*MathUtils.smoothstep(y,1250,1385)
-    + 20*MathUtils.smoothstep(y,1400,1580);
-  const wedge: Surface = (x,y,h) => {
-    const t = Math.abs(x/width(y));
-    const edge = MathUtils.smoothstep(1-t,0,0.18) * MathUtils.smoothstep(y,1250,1290)
-      * MathUtils.smoothstep(1616-y,0,28);
-    return rear(x,y,h + (10 + 11*(1-t)) * edge * shape.spine * settings.armour.relief);
+  const at: Surface = (a,y,lift) => {
+    const x = aside(a), back = 180-x;
+    // One smooth breastplate, standing proud of the ribs and the light sockets below it.
+    const low = along(breastEdge,x);
+    const plate = shape.breast*smoothstep(y,low-2,low+9)*(1-smoothstep(x,64,80));
+    // The front falls away above the breastplate, leaving the throat open.
+    const throat = -46*(1-smoothstep(x,18,33))*smoothstep(y,1570,1596);
+    const blades = shape.blade*bump(back,y,40,1462,19,72) - 7*bump(back,y,34,1330,13,42);
+    const spine = -shape.spine*Math.exp(-((back/7)**2))*smoothstep(y,1270,1340)*(1-smoothstep(y,1545,1600));
+    return torsoAt(a,y,lift+plate+throat+blades+spine);
   };
-  mesh.grid(32,28,(u,v)=>{
-    const t = 2*u-1, y = MathUtils.lerp(1250,1616,v);
-    return wedge(t*width(y),y,-0.6);
-  },'shell');
-  for (const y of [1413,1472,1531]) {
-    mesh.band(wedge,0,27,t => {
-      const sweep = MathUtils.smoothstep(Math.abs(t),0.04,0.98);
-      return [y + 75*sweep,Math.min(1612,y + 67 + 57*sweep)];
-    }, 5 * shape.spine,'plate',32);
-  }
+  mesh.skin(at,112,40,a=>along(ribEdge,aside(a)),()=>1640,'shell',9,5);
+  reactor(mesh,at);
   for (const s of [-1,1]) {
-    const blade: [number,number][] = [[s*20,1410],[s*22,1498],[s*30,1550],
-      [s*44,1567],[s*68,1524],[s*74,1474],[s*58,1444],[s*31,1385]];
-    mesh.plate(rear,blade,10*shape.blade,'joint',0,0.28);
-    mesh.plate(rear,blade.map(([x,y])=>[s*45+(x-s*45)*0.92,1475+(y-1475)*0.92]),
-      13*shape.blade,'plate',9*shape.blade,0.32,0.4);
-    mesh.plate(rear,[[s*12,1285],[s*24,1395],[s*48,1430],[s*36,1355]],7,'edge');
-    mesh.plate(rear,[[s*14,1305],[s*25,1390],[s*41,1413],[s*32,1354]],5,'shell',6);
-    mesh.plate(rear,[[s*21,1575],[s*34,1612],[s*69,1576],[s*59,1540],[s*42,1564]],5,'plate');
-    accentLight(mesh,rear,s*44,1582,-s*48,7);
-    accentLight(mesh,rear,s*58,1411,s*9,3);
+    accentLight(mesh,at,s*31,1341,s*34,1,26);
+    accentLight(mesh,at,s*52,1589,-s*32,4);
+    accentLight(mesh,at,180+s*35,1586,s*32,3);
+    accentLight(mesh,at,180+s*58,1356,0,1,16);
   }
-  mesh.band(rear,0,85,t => {
-    const bend = MathUtils.smoothstep(Math.abs(t),0,0.73);
-    return [1252+94*bend,1290+93*bend];
-  },13,'plate',48);
+  // Lapels rise from either side of the throat to a standing collar at the nape.
+  mesh.band(at,180,104,t => {
+    const y = 1618 - 14*smoothstep(Math.abs(t),0.45,1);
+    return [y-18,y+14];
+  },3,'plate',64);
 }
 
+/** A dark neck wrapped in long plates that run from the jaw and ears down to the throat. */
 export function collar(mesh: Sculpt) {
-  const skin = mesh.loft([[1569,98,95],[1602,86,88],[1640,70,70,4],
-    [1665,64,64,8],[1701,62,63,13],[1722,60,56,18]],40,'joint');
-  for (const y of [1572,1601,1630,1659]) {
-    mesh.band(skin,0,180,t => {
-      const sweep = 32*MathUtils.smoothstep(Math.abs(t),0.02,0.28)
-        + 10*Math.sin(t*Math.PI)**2 - 23*MathUtils.smoothstep(Math.abs(t),0.78,1);
-      return [y+sweep,y+35+sweep];
-    },4,'plate',48);
+  const skin = mesh.loft([[1545,84,78],[1580,74,74,2],[1615,67,69,5],
+    [1645,63,65,9],[1675,62,64,13],[1705,60,58,18]],40,'joint');
+  mesh.plate(skin,[[-17,1668],[17,1668],[25,1640],[11,1600],[5,1588],[-5,1588],[-11,1600],[-25,1640]],4,'plate',0,0.2);
+  for (const s of [-1,1]) {
+    strip(mesh,skin,s,[[3,10,1556],[9,17,1586],[17,27,1614],[29,36,1645],[33,42,1678]],5,'plate');
+    strip(mesh,skin,s,[[12,15,1556],[19,22,1586],[29,32,1614],[38,42,1645],[44,48,1682]],6,'edge');
+    strip(mesh,skin,s,[[17,36,1556],[24,46,1586],[34,60,1614],[44,74,1645],[50,82,1686]],7,'plate');
+    strip(mesh,skin,s,[[39,43,1556],[49,53,1586],[63,66,1614],[77,80,1645],[85,88,1690]],6,'edge');
+    strip(mesh,skin,s,[[46,100,1556],[56,108,1586],[69,114,1614],[83,120,1645],[91,126,1694]],7,'plate');
+  }
+  for (const y of [1560,1592,1624,1656]) {
+    mesh.band(skin,180,56,t => {
+      const sweep = 26*MathUtils.smoothstep(Math.abs(t),0.03,0.7);
+      return [y+sweep,y+29+sweep];
+    },5,'plate',28);
   }
 }

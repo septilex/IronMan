@@ -27,8 +27,8 @@ const poses = {
     thigh: 42, knee: 49, ankle: 7, toeOut: 6 }),
   SoftLanding: pose({ fold: 18, lookUp: 12, drop: 83, spread: 35, reach: -22, elbow: 15,
     wrist: 41, thigh: 31, knee: 50, ankle: 19, toeOut: 8 }),
-  HardLanding: pose({ lean: 25, fold: 44, sideLean: 20, lookUp: 42, drop: 476, spread: 39, sideReach: 24,
-    reach: 22, swing: 43, elbow: 8, thigh: 82.5, stride: 36.5, knee: 110, sideBend: -15, ankle: 1 }),
+  HardLanding: pose({ lean: 22, fold: 34, sideLean: 21, lookUp: 44, drop: 560, spread: 48, sideReach: 26,
+    reach: 2, swing: 48, elbow: 10, thigh: 82.5, stride: 36.5, knee: 110, sideBend: -15, ankle: 1 }),
   Impact: pose({ lean: -23, fold: 12, lookUp: -17, spread: 69, sideReach: 24, reach: -8,
     swing: 39, elbow: 38, wrist: -19, thigh: 31, stride: 29, knee: 46, sideBend: 18, close: -6 }),
 };
@@ -65,6 +65,44 @@ function sidewaysPose() {
 /** Dimensions in mm on the 1.90 m sculpt. Angles in degrees, times in seconds. */
 export const suitTuning = {
   poses: {
+    gait: {
+      // `stride` is metres per two steps, `duty` the share of it a foot is planted.
+      // `lead` sets the planted ball's midpoint ahead of the hips. Lengths in mm.
+      // `swing` is the ankle's path through the air: share of the swing, forward, height, toes down.
+      walk: {
+        stride: 1.6, duty: 0.56, lead: 60, carry: 0.3, strikePitch: -16, toeOffPitch: 32,
+        swing: [[0.34,-150,205,38],[0.68,250,190,2]],
+        track: 330, toeOut: 12, drop: 46, bounce: 22, sway: 42, lean: 5, hunch: 13, jolt: 3,
+        pelvisTurn: 3, chestTurn: 9, chestRoll: 5.5, shrug: 8, roundShoulders: 26,
+        armCentre: -2, armSwing: 20, armSpread: 24, armRoll: 0, armLead: 0, elbow: 34, elbowSwing: 8,
+      },
+      run: {
+        stride: 5.2, duty: 0.16, lead: 30, carry: 0.22, strikePitch: -4, toeOffPitch: 50,
+        swing: [[0.3,-330,540,92],[0.64,270,500,18]],
+        track: 230, toeOut: 7, drop: 62, bounce: -32, sway: 16, lean: 18, hunch: 12, jolt: 5,
+        pelvisTurn: 8, chestTurn: 17, chestRoll: 5, shrug: 14, roundShoulders: 24,
+        armCentre: 4, armSwing: 50, armSpread: 21, armRoll: 0, armLead: 0.1, elbow: 96, elbowSwing: 16,
+      },
+      shortStride: 0.55, flatFrom: 0.18, heelRise: 0.48, joltShare: 0.2,
+      ball: 125, heel: 75, minLeg: 330, maxLeg: 0.995,
+      restSpeed: 0.1, maxTurn: 100, turnGap: 8, turnResponse: 11, turnRate: 560, maxTwist: 33,
+      pelvisLean: 0.3, headSteady: 0.9,
+      absorbPerSpeed: 26, absorbMax: 170, absorbSeconds: 0.13, absorbFold: 0.07,
+      skid: {
+        threshold: 11, minSpeed: 1.2, response: 12, release: 9,
+        lean: 17, drop: 190, front: 450, back: 210, track: 380, armReach: 6, armUneven: 20, armSpread: 50,
+        elbow: 46, fist: 18, closed: 0.1,
+      },
+    },
+    hardLanding: {
+      // Lengths in mm. Steps are fractions of the time spent standing up.
+      hips: 430, sink: 28, sinkSeconds: 0.06, standDrop: 12, frontAcross: 225, backAcross: 140,
+      frontReach: 290, kneeOut: 26, backReach: 190, backHeight: 135, backPitch: 80, backKneeOut: 10,
+      // The planted fist: across from the middle, ahead of the hips, wrist above the floor.
+      fistAcross: 215, fistReach: 340, fistHeight: 107, shoulderReach: 70,
+      flungElbow: 12, bow: 34, lookFrom: 0.32, lookTo: 0.72,
+      backStep: 0.35, frontStep: 0.72, stepLift: 45, settle: 0.12,
+    },
     movingRight: sidewaysPose(),
     movingLeft: sidewaysPose(),
     movingBackward: {
@@ -85,32 +123,63 @@ export const suitTuning = {
       },
     },
     staticHover: {
-      spineForward: 0, spineLeft: 2, headDown: 10, headRight: 8,
+      // `left` is the side with the raised knee. The two sides trade roles every few seconds.
+      spineForward: 2, spineLeft: 5, headDown: 12, headRight: 13,
       left: {
-        collarDrop: 5, shoulderOut: 20, shoulderForward: 10, elbow: 25,
-        wristBack: 61, fingerCurl: 20, fingerSpread: 1.36,
-        hipForward: 5, hipOut: 6, knee: 30, toesDown: 28,
+        collarDrop: 3, shoulderOut: 30, shoulderForward: -6, elbow: 46,
+        wristBack: 54, fingerCurl: 8, fingerSpread: 1.15,
+        hipForward: 5, hipOut: 9, knee: 30, toesDown: 24,
       },
       right: {
-        collarDrop: 2, shoulderOut: 28, shoulderForward: -10, elbow: 15,
-        wristBack: 53, fingerCurl: 15, fingerSpread: 1.28,
-        hipForward: -5, hipOut: 6, knee: 18, toesDown: 25,
+        collarDrop: 2, shoulderOut: 30, shoulderForward: -12, elbow: 40,
+        wristBack: 66, fingerCurl: 8, fingerSpread: 1.15,
+        hipForward: -3, hipOut: 5, knee: 9, toesDown: 36,
       },
       balance: {
-        strength: 1, hipTilt: 0, ribTilt: 0, kneeLift: 20, kneeFold: 0,
+        strength: 1, hipTilt: 0, ribTilt: 0, kneeLift: 44, kneeFold: 26,
         lowWrist: 0, highWrist: 0,
+      },
+      // The second rest: standing tall with loose fists, held up by the boots alone.
+      // `left` is the side with its foot tucked back. The two sides trade roles here too.
+      tall: {
+        spineForward: -3, spineLeft: -5, headDown: 9, headRight: -8,
+        left: {
+          shoulderOut: 17, shoulderForward: 2, armRoll: 0, elbow: 16, palmTurn: -45, wristBack: 8, clench: 0.45,
+          hipForward: 5, hipOut: 4, knee: 32, toesDown: 22,
+        },
+        right: {
+          shoulderOut: 23, shoulderForward: -5, armRoll: 25, elbow: 28, palmTurn: 20, wristBack: 4, clench: 0.7,
+          hipForward: 3, hipOut: 4, knee: 9, toesDown: 24,
+        },
+        jets: { bootLength: 0.75, bootWidth: 0.13, bootPower: 5.5, colour: '#ffaaf4' },
+      },
+      // Now and then: one shin folded back, that side's palm open to the front, the other
+      // hand a fist out from the hip. `left` is the folded, open-handed side.
+      poised: {
+        spineForward: 3, spineLeft: 8, headDown: 25, headRight: 27,
+        left: {
+          shoulderOut: 23, shoulderForward: -2, armRoll: -15, elbow: 38, palmTurn: -70, wristBack: 18, clench: 0,
+          hipForward: 37, hipOut: 5, knee: 102, toesDown: 28,
+        },
+        right: {
+          shoulderOut: 42, shoulderForward: 2, armRoll: 45, elbow: 60, palmTurn: 10, wristBack: 0, clench: 1,
+          hipForward: 8, hipOut: 3, knee: 20, toesDown: 36,
+        },
+        // `alongSole` turns the flames from straight down (0) to straight out of the boot (1).
+        jets: { palmLength: 0.1, palmPower: 4, bootLength: 0.62, bootPower: 5.5, colour: '#ffd27a', alongSole: 0.5 },
       },
       motion: {
         enabled: true, stillSpeed: 0.45, movingSpeed: 1.4, blendSeconds: 0.36,
         bobMm: 30, bobHz: 0.3, breathHz: 0.21, breathLean: 0, shoulderLiftMm: 4,
-        swapMin: 6, swapMax: 10, swapSeconds: 2.4, legDelay: 0.52,
+        restSeconds: 7, swapSeconds: 2.4, legDelay: 0.52,
         lookMin: 6.6, lookMax: 9.4, lookSeconds: 1.8, lookAngle: 13, chinLift: 3,
         correctionMin: 1, correctionMax: 3, correctionSeconds: 0.85,
         correctionAngle: 2.2, fingerFlex: 4, rollMargin: 2,
       },
       jets: {
-        palmLength: 0.16, bootLength: 0.36, palmWidth: 0.095, bootWidth: 0.155,
-        palmPower: 0.65, bootPower: 2.15, correctionPower: 0.12, colour: '#ffcb98',
+        palmLength: 0.34, bootLength: 0.5, palmWidth: 0.12, bootWidth: 0.16,
+        palmPower: 4.5, bootPower: 5.5, correctionPower: 0.12, colour: '#ffdcb8',
+        edgeGreen: 0.4, edgeBlue: 0.13,
         taper: 0.85, softness: 4,
       },
     },
@@ -124,14 +193,19 @@ export const suitTuning = {
     boost:  { distance: 8.5, height: 2.2, fov: 76, suitZoom: 1.88 },
     lookAhead: 3, springFrequency: 4, clipRadius: 0.5,
     levelResponse: 4, loopPitchRate: 45, bank: 10, loopBank: 28,
-    impactShake: 0.24, shakeAmplitude: 0.035, shakeFrequencyX: 11, shakeFrequencyY: 14,
+    impactShake: 0.24, landingShake: 0.13, landingShakeTime: 0.45, stepDip: 0.035, shakeAmplitude: 0.035, shakeFrequencyX: 11, shakeFrequencyY: 14,
     fovKick: 7, kickDuration: 0.35,
+    // Arrow keys: degrees per second, how far over and under him, and how fast R swings back.
+    // `level` is how far round the view stops tilting with him and centres on him instead.
+    orbit: { turnSpeed: 120, tiltSpeed: 70, highest: 70, lowest: 60, returnResponse: 5, level: 35 },
   },
   animation: {
     enabled: true, forcePose: 'Auto' as 'Auto' | 'moving backward' | 'moving right' | 'moving left' | PoseName,
     slowMotion: false, thrustArrows: false,
-    blendSeconds: 0.28, slowScale: 0.25, hardLandingSpeed: 4, movingSpeed: 0.1,
-    neckShare: 0.46, spineShare: 0.5,
+    blendSeconds: 0.28, slowScale: 0.25, movingSpeed: 0.1,
+    // Hit the ground fast, hold, then take longer to stand.
+    contactBlend: 0.125, softHold: 0.17, hardHold: 0.85, riseBlend: 0.7, landingFlare: 1.6,
+    neckShare: 0.46, spineShare: 0.5, shoulderShare: 0.95,
     // Hover hides the capsule's sideways lean up to the first tilt, not at all past the second.
     levelFull: 50, levelNone: 85,
     showJointLimits: false, limitColour: '#ff0022',
@@ -151,35 +225,42 @@ export const suitTuning = {
     poses,
   },
   proportions: {
-    heightMetres: 1.9, shoulderSpacing: 428, hipSpacing: 190, ankleSpacing: 284,
+    heightMetres: 1.9, shoulderSpacing: 462, hipSpacing: 190, ankleSpacing: 284,
     shoulderHeight: 1515, upperArmLength: 313, forearmLength: 262,
-    chestWidth: 1, chestDepth: 1, waist: 1, hips: 1, neck: 1,
-    helmetWidth: 1, helmetDepth: 1, helmetForward: 26,
-    deltoid: 1, upperArm: 1, forearm: 1, glove: 1, thigh: 1, calf: 1, boot: 1,
+    chestWidth: 1, chestDepth: 1, waist: 1, hips: 1, neck: 1.17,
+    helmetWidth: 1.12, helmetDepth: 1.09, helmetHeight: 1.09, helmetForward: 26,
+    deltoid: 1.08, upperArm: 1.06, forearm: 1.07, glove: 1.04, thigh: 1.03, calf: 1.1, boot: 1.12,
   },
   pivots: {
     hips: 992, spine: 1080, chest: 1310, neck: 1585, head: 1690, knee: 545, ankle: 105,
   },
   armour: {
-    relief: 1, pectoral: 1, blade: 1, spine: 1, rib: 1, knee: 1,
+    relief: 1.2,
+    // Forms over the one torso shape, mm: breastplate, shoulder blades, spine groove, buttocks.
+    breast: 6, blade: 9, spine: 7, glutes: 14, tuck: 16,
     brow: 1, eyeWidth: 1, eyeHeight: 1, reactorWidth: 94, reactorHeight: 76,
-    reactorCentre: 1485, reactorRim: 6,
+    reactorCentre: 1473, reactorRim: 3,
     fingerLength: 1.12, fingerWidth: 0.9, fingerSpread: 1.6, jointInset: 0.72,
+    // Joints as a share of the finger, bends in degrees, thumb lengths in mm.
+    fist: { joints: [0.08,0.435,0.755], bends: [82,98,50], softness: 0.07,
+      thumb: { base: -24, length: 102, move: [-18,38,84] } },
     soleHeight: 12, toeHeight: 39, toeSquareness: 0.52,
   },
   stance: { armSpread: 27.5, elbowBend: 16, wristInward: 20, toeOut: 10 },
   metals: {
-    red: { colour: '#8E0E12', metalness: 0.85, roughness: 0.35, clearcoat: 0.58 },
-    gold: { colour: '#C9A24A', metalness: 0.9, roughness: 0.41, clearcoat: 0.12 },
-    grey: { colour: '#6B6F75', metalness: 0.72, roughness: 0.44, clearcoat: 0.08 },
+    red: { colour: '#5C0115', metalness: 0.95, roughness: 0.3, clearcoat: 0.5 },
+    gold: { colour: '#9C9160', metalness: 0.9, roughness: 0.41, clearcoat: 0.12 },
+    grey: { colour: '#B4B8C0', metalness: 0.9, roughness: 0.3, clearcoat: 0.2 },
     gap: { colour: '#1E2226', metalness: 0.32, roughness: 0.71, clearcoat: 0 },
   },
   finish: {
-    coatRoughness: 0.24, environment: 0.6, seamWidth: 1.2, seamDepth: 0.62, doubleSpacing: 1,
+    coatRoughness: 0.24, environment: 0.6, seamWidth: 1, seamDepth: 1, doubleSpacing: 1,
+    // How dark the valleys between plates get, per mm of depth, and how worn the edges are.
+    shadow: 0.32, shadowFine: 0.5, wear: 0.1,
   },
   lights: {
-    eye: '#DFF6FF', eyePower: 2.1, core: '#BFEFFF', corePower: 4.6,
-    rim: '#5AC8FA', rimPower: 1.75, accent: '#9FE3FF', accentPower: 1.65,
+    eye: '#B5FFFA', eyePower: 2.1, core: '#B5FFFA', corePower: 4.6,
+    rim: '#3FE0DC', rimPower: 1.75, accent: '#4FEBE2', accentPower: 1.9,
     palm: '#DFF6FF', palmPower: 2.6, sole: '#FFF1D6', solePower: 3,
     slitLength: 29, slitWidth: 12, border: 3, bezelHeight: 3, palmRadius: 15, soleRadius: 25,
   },

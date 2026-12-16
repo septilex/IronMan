@@ -5,7 +5,7 @@ import {
 import type { SuitState } from '../flight/state';
 import { suitTuning } from './suitTuning';
 import { paintPanels } from './panels';
-import { metals, project, size, tiles, type Metal, type Pair, type Tile } from './atlas';
+import { density, metals, project, size, swatches, tiles, type Metal, type Pair, type Tile } from './atlas';
 
 export const lightSlots = ['off','eye','core','rim','accent','palm','sole'] as const;
 export type Light = typeof lightSlots[number];
@@ -20,7 +20,7 @@ export function finishUV(part: string, tone: Tone, angle: number | undefined, y:
     tone = 'red';
   }
   const metal = tone === 'edge' ? 'grey' : Object.hasOwn(suitTuning.metals,tone) ? tone as Metal : 'gap';
-  return [(metals.indexOf(metal)+0.5)/metals.length,1984/size];
+  return [(metals.indexOf(metal)+0.5)/metals.length,(swatches+size)/2/size];
 }
 
 function texture(data: Uint8Array, srgb = false) {
@@ -29,35 +29,103 @@ function texture(data: Uint8Array, srgb = false) {
   map.generateMipmaps = true;
   map.minFilter = LinearMipmapLinearFilter;
   map.magFilter = LinearFilter;
+  map.anisotropy = 8;
   map.needsUpdate = true;
   return map;
 }
 
+/** Average height within `reach` mm of every pixel in a tile: two box blurs, along then up. */
+function smooth(height: Float32Array, tile: Tile, reach: number) {
+  const [x0,y0,w,h] = tiles[tile], [px,py] = density(tile);
+  let from = new Float32Array(w*h), to = new Float32Array(w*h);
+  for (let y=0;y<h;y++) from.set(height.subarray((y+y0)*size+x0,(y+y0)*size+x0+w),y*w);
+  const clamp = (k: number, n: number) => k < 0 ? 0 : k < n ? k : n-1;
+  const across = Math.max(1,Math.round(reach*px/2)), up = Math.max(1,Math.round(reach*py/2));
+  for (let pass=0;pass<2;pass++) {
+    for (let y=0;y<h;y++) {
+      const row = y*w;
+      let sum = 0;
+      for (let k=-across;k<=across;k++) sum += from[row+clamp(k,w)]!;
+      for (let x=0;x<w;x++) {
+        to[row+x] = sum/(2*across+1);
+        sum += from[row+clamp(x+across+1,w)]!-from[row+clamp(x-across,w)]!;
+      }
+    }
+    [from,to] = [to,from];
+    // Whole rows at a time, so memory is read in order.
+    const sums = new Float32Array(w);
+    for (let k=-up;k<=up;k++) for (let x=0,row=clamp(k,h)*w;x<w;x++) sums[x]! += from[row+x]!;
+    for (let y=0;y<h;y++) {
+      const row = y*w, add = clamp(y+up+1,h)*w, drop = clamp(y-up,h)*w;
+      for (let x=0;x<w;x++) {
+        to[row+x] = sums[x]!/(2*up+1);
+        sums[x]! += from[add+x]!-from[drop+x]!;
+      }
+    }
+    [from,to] = [to,from];
+  }
+  return from;
+}
+
 function maps() {
-  const count = size*size;
+  const count = size*size, stride = size;
   const paint = new Uint8Array(count);
-  const depth = new Float32Array(count);
-  paintPanels(paint,depth,size);
-  const colour = new Uint8Array(count*4);
-  const finish = new Uint8Array(count*4);
-  const normal = new Uint8Array(count*4);
+  const height = new Float32Array(count), trim = new Float32Array(count), groove = new Float32Array(count);
+  paintPanels({ size, paint, height, trim, groove });
+  const colour = new Uint8Array(count*4), finish = new Uint8Array(count*4), normal = new Uint8Array(count*4);
+  // Most of the suit is plain metal, so lay that down whole and then touch only what differs.
+  const colours = new Uint32Array(colour.buffer), finishes = new Uint32Array(finish.buffer);
+  const pack = (r: number, g: number, b: number) => new Uint32Array(new Uint8Array([r,g,b,255]).buffer)[0]!;
   const palette = metals.map(name => {
-    const m = suitTuning.metals[name];
-    const c = new Color(m.colour).getHex();
-    return [c>>16,(c>>8)&255,c&255,255,255*m.clearcoat,255*m.roughness,255*m.metalness];
+    const m = suitTuning.metals[name], c = new Color(m.colour).getHex();
+    const tint = [c>>16,(c>>8)&255,c&255] as const;
+    const metal = [255*m.clearcoat,255*m.roughness,255*m.metalness] as const;
+    return { tint, metal, tint32: pack(...tint), metal32: pack(...metal) };
   });
+  const lip = palette[metals.indexOf('grey')]!, gap = palette[metals.indexOf('gap')]!;
+  colours.fill(palette[0]!.tint32);
+  finishes.fill(palette[0]!.metal32);
+  new Uint32Array(normal.buffer).fill(pack(128,128,255));
+  const flat = swatches*size;
+  for (let i=flat; i<count; i++) paint[i] = Math.floor(i%size*metals.length/size);
   for (let i=0; i<count; i++) {
-    const index = i >= 1920*size ? Math.floor(i%size*metals.length/size) : paint[i]!;
-    const p = palette[index]!;
-    const j = i*4;
-    colour[j]=p[0]!; colour[j+1]=p[1]!; colour[j+2]=p[2]!; colour[j+3]=255;
-    finish[j]=p[4]!; finish[j+1]=p[5]!; finish[j+2]=p[6]!; finish[j+3]=255;
-    // Central differences of the recessed seam profile in tangent space.
-    const dx = (depth[i+1] ?? 0)-(depth[i-1] ?? 0);
-    const dy = (depth[i+size] ?? 0)-(depth[i-size] ?? 0);
-    const k = 127/Math.sqrt(1+dx*dx+dy*dy);
-    normal[j]=Math.round(128+k*dx); normal[j+1]=Math.round(128+k*dy);
-    normal[j+2]=Math.round(128+k); normal[j+3]=255;
+    const index = paint[i]!;
+    const silver = trim[i]!, dark = groove[i]!;
+    if (!index && !silver && !dark) continue;
+    const p = palette[index]!, j = i*4;
+    if (!silver && !dark) { colours[i] = p.tint32; finishes[i] = p.metal32; continue; }
+    for (let k=0;k<3;k++) {
+      colour[j+k] = (p.tint[k]!+(lip.tint[k]!-p.tint[k]!)*silver)*(1-dark)+gap.tint[k]!*dark;
+      finish[j+k] = (p.metal[k]!+(lip.metal[k]!-p.metal[k]!)*silver)*(1-dark)+gap.metal[k]!*dark;
+    }
+  }
+  // Dirt and shadow gather in the valleys between plates, and their edges catch the light.
+  const { shadow, shadowFine, wear } = suitTuning.finish;
+  const worked = (Object.keys(tiles) as Tile[]).filter(tile => tile !== 'head' && tile !== 'Foot');
+  for (const tile of worked) {
+    const [x0,y0,w,h] = tiles[tile];
+    const fine = smooth(height,tile,5), broad = smooth(height,tile,20);
+    for (let y=0,n=0,row=y0*stride+x0;y<h;y++,row+=stride) for (let x=0;x<w;x++,n++) {
+      const z = height[row+x]!, near = fine[n]!-z, far = broad[n]!-z;
+      if (Math.abs(near)+Math.abs(far) < 0.02) continue;
+      const j = (row+x)*4;
+      const dark = 1-Math.exp(-Math.max(0,near)*shadowFine-Math.max(0,far)*shadow);
+      const bright = Math.min(1,Math.max(0,-near)*wear);
+      for (let k=0;k<3;k++) colour[j+k] = (colour[j+k]!+(lip.tint[k]!-colour[j+k]!)*bright)*(1-dark);
+      finish[j]! *= 1-dark;
+      finish[j+1] = finish[j+1]!+(gap.metal[1]-finish[j+1]!)*dark*0.6;
+    }
+  }
+  // Slope of the metal in mm per mm, so a step looks equally deep on every part.
+  for (const tile of worked) {
+    const [x0,y0,w,h] = tiles[tile], [px,py] = density(tile);
+    for (let y=y0+1; y<y0+h-1; y++) for (let x=x0+1; x<x0+w-1; x++) {
+      const i = y*stride+x;
+      const dx = (height[i-1]!-height[i+1]!)*px/2, dy = (height[i-stride]!-height[i+stride]!)*py/2;
+      if (!dx && !dy) continue;
+      const k = 127/Math.sqrt(1+dx*dx+dy*dy), j = i*4;
+      normal[j]=Math.round(128+k*dx); normal[j+1]=Math.round(128+k*dy); normal[j+2]=Math.round(128+k);
+    }
   }
   return { colour: texture(colour,true), finish: texture(finish), normal: texture(normal) };
 }

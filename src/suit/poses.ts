@@ -1,7 +1,7 @@
 import { MathUtils, Object3D, Quaternion, Vector3 } from 'three/webgpu';
 import type { InputState } from '../core/input';
-import { bandOf } from '../flight/controller';
-import type { SuitState } from '../flight/state';
+import { bandOf, recovering } from '../flight/controller';
+import { SUIT_HEIGHT, type SuitState } from '../flight/state';
 import { tuning } from '../flight/tuning';
 import { suitTuning, type Pose, type PoseName } from './suitTuning';
 import { ThrustArrows } from './thrustArrows';
@@ -9,14 +9,16 @@ import { BendPlane, JointLimits, setJoint } from './jointLimits';
 import { StaticHover } from './staticHover';
 import { MovingBackward } from './movingBackward';
 import { HoverDrive } from './hoverDrive';
+import { Gait, uprightLevel } from './gait';
+import { Touchdown } from './touchdown';
 import { MovingSideways, sidewaysLevel } from './movingSideways';
 
 const settings = suitTuning.animation;
 export const poseNames = Object.keys(settings.poses) as PoseName[];
 const channels = Object.keys(settings.poses.Idle) as (keyof Pose)[];
 const X = new Vector3(1,0,0), Y = new Vector3(0,1,0), Z = new Vector3(0,0,1);
-const forward = new Vector3(0,0,-1);
-const { degToRad, lerp, smoothstep } = MathUtils;
+const forward = new Vector3(0,0,-1), down = new Vector3(0,-1,0);
+const { clamp, degToRad, lerp, smoothstep } = MathUtils;
 
 type Weights = Record<PoseName,number>;
 function idleWeights(): Weights {
@@ -29,6 +31,7 @@ class PoseBlend {
   private readonly start = idleWeights();
   private readonly previous = idleWeights();
   private progress = 1;
+  private duration = 0;
   private target: PoseName = 'Idle';
   private align = false;
   private startAlignment = 0;
@@ -39,13 +42,16 @@ class PoseBlend {
     const align = settings.forcePose === 'Auto' &&
       (target === 'Cruise' || target === 'Fast' || target === 'Boost');
     if (target !== this.target || align !== this.align) {
+      const contact = target === 'HardLanding' || target === 'SoftLanding';
+      this.duration = contact ? settings.contactBlend :
+        this.target === 'HardLanding' ? settings.riseBlend : settings.blendSeconds;
       Object.assign(this.start,this.weights);
       this.startAlignment = this.alignment;
       this.align = align;
       this.target = target;
       this.progress = 0;
     }
-    const duration = settings.blendSeconds;
+    const { duration } = this;
     this.progress = duration > 0 ? Math.min(1,this.progress+seconds/duration) : 1;
     const amount = smoothstep(this.progress,0,1);
     this.previousAlignment = this.alignment;
@@ -62,17 +68,23 @@ class PoseBlend {
   }
 }
 
-function selectPose(state: SuitState, input: InputState): PoseName {
+function selectPose(state: SuitState): PoseName {
   switch (state.mode) {
     case 'Grounded':
-      if (state.velocity.length() < settings.movingSpeed) return 'Idle';
-      return input.held.has('ShiftLeft') || input.held.has('ShiftRight') ? 'Run' : 'Walk';
+      if (recovering(state,tuning) && state.modeTime < settings.hardHold) return 'HardLanding';
+      if (state.velocity.length() >= settings.movingSpeed) {
+        return state.velocity.length() > (tuning.ground.walkSpeed+tuning.ground.runSpeed)/2 ? 'Run' : 'Walk';
+      }
+      return state.touchdown && state.touchdown.speed < tuning.landing.hardSpeed &&
+        state.modeTime < settings.softHold ? 'SoftLanding' : 'Idle';
     case 'Flight': {
       if (state.brakeTime > 0 || state.manoeuvre?.kind === 'stop') return 'Braking';
       const band = bandOf(state.velocity.length(),tuning.speed);
       return band === 'boost' ? 'Boost' : band === 'fast' ? 'Fast' : 'Cruise';
     }
     case 'Landing': return 'Approach';
+    // A deliberate drop braces for the ground long before it gets there.
+    case 'Hover': return state.velocity.y < -tuning.landing.hardSpeed ? 'Approach' : 'Hover';
     default: return state.mode;
   }
 }
@@ -80,6 +92,8 @@ function selectPose(state: SuitState, input: InputState): PoseName {
 export interface LimbChain {
   sign: number;
   collarbone: Object3D;
+  /** The plate over the shoulder. */
+  guard: Object3D;
   arm: Object3D;
   elbow: Object3D;
   lowerArm: Object3D;
@@ -123,9 +137,10 @@ export class PoseSystem {
   private readonly drive = new HoverDrive();
   private readonly bendPlane = new BendPlane();
   private rig!: PoseRig;
+  private flare = 0;
   private previousMode: SuitState['mode'] = 'Grounded';
-  private approachSpeed = 0;
-  private contactTime = 0;
+  readonly gait = new Gait();
+  readonly touchdown = new Touchdown();
 
   constructor(private root: Object3D) {
     this.arrows = new ThrustArrows(root);
@@ -134,6 +149,8 @@ export class PoseSystem {
   bind(rig: PoseRig) {
     this.rig = rig;
     this.hover.bind(rig);
+    this.gait.bind(rig);
+    this.touchdown.bind(rig);
     this.soles = rig.limbs.map(({ ankle }) => ankle.getObjectByName(ankle.name+' emitter')!);
     this.arrows.bind(rig.model);
     this.displayStance();
@@ -142,7 +159,8 @@ export class PoseSystem {
   private displayStance() {
     this.limits.clear();
     this.backward.weight = 0;
-    this.sideways.weight = 0;
+    this.sideways.weight = this.gait.weight = 0;
+    this.stand(0);
     this.hover.reset();
     const { stance, pivots } = suitTuning;
     const { hips, spine, torso, neck, head, limbs } = this.rig;
@@ -159,21 +177,21 @@ export class PoseSystem {
     }
   }
 
-  tick(state: SuitState, input: InputState, dt: number) {
+  /** Feet stay flat on the ground even while the capsule is still swinging upright. */
+  private stand(weight: number) {
+    uprightLevel(this.root.quaternion,this.level,this.local);
+    const { model } = this.rig;
+    model.quaternion.identity().slerp(this.level,weight);
+    model.position.set(0,-SUIT_HEIGHT/2,0).applyQuaternion(model.quaternion);
+  }
+
+  tick(state: SuitState, _input: InputState, dt: number) {
     const seconds = dt * (settings.slowMotion ? settings.slowScale : 1);
     this.previousVelocity.copy(this.velocity);
     this.velocity.copy(state.velocity);
-    let target = selectPose(state,input);
-    if (state.mode === 'Landing' && this.previousMode !== 'Landing') {
-      this.approachSpeed = Math.max(0,-state.velocity.y);
-    }
-    if (state.mode === 'Grounded') {
-      if (this.previousMode === 'Landing') this.contactTime = settings.blendSeconds;
-      if (this.contactTime > 0 && target === 'Idle') {
-        target = this.approachSpeed >= settings.hardLandingSpeed ? 'HardLanding' : 'SoftLanding';
-      }
-      this.contactTime = Math.max(0,this.contactTime-seconds);
-    } else this.contactTime = 0;
+    const target = selectPose(state);
+    this.gait.tick(state,uprightLevel(state.orientation,this.level,this.local),seconds,dt);
+    this.touchdown.tick(state,seconds);
     if (state.mode === 'Hover') this.drive.sample(state,this.previousVelocity,dt,this.previousMode === 'Hover');
     this.backward.tick(state,this.drive,seconds);
     this.sideways.tick(state,this.drive,seconds);
@@ -195,6 +213,8 @@ export class PoseSystem {
         for (const key of channels) this.pose[key] += w*settings.poses[name][key];
       }
       this.applyBase(alpha,alignWeight);
+      const { Idle, Walk, Run, SoftLanding, HardLanding, Approach } = this.weights;
+      this.stand(clamp(Idle+Walk+Run+SoftLanding+HardLanding,0,1));
       // In hover the limbs steer, so hide the capsule's sideways lean. Everything
       // after this sees the attitude the pelvis is really drawn at.
       sidewaysLevel(this.root.quaternion,this.level,this.local);
@@ -204,14 +224,34 @@ export class PoseSystem {
       this.hover.apply(alpha,this.weights.Hover,this.posture);
       this.backward.apply(this.rig,this.root.quaternion,alpha,this.weights.Hover);
       this.sideways.apply(this.rig,this.root.quaternion,alpha,this.weights.Hover);
+      const moving = clamp(Walk+Run,0,1);
+      this.touchdown.apply(this.rig,alpha,clamp(Idle+HardLanding+moving,0,1),moving);
+      if (this.touchdown.weight) {
+        this.limits.shareSpine(this.rig);
+        this.touchdown.plantFist(this.rig);
+      }
+      this.gait.apply(this.rig,alpha,moving);
+      this.flare = Approach;
       this.limits.apply(this.rig);
-    } else this.displayStance();
+    } else {
+      this.flare = 0;
+      this.displayStance();
+    }
+    this.coverShoulders();
     // Keep the existing shared glow between the soles as the suit pitches into flight.
     this.bootCentre.setScalar(0);
     for (const sole of this.soles) this.bootCentre.add(sole.getWorldPosition(this.sole));
     this.root.worldToLocal(this.bootCentre.divideScalar(this.soles.length));
-    this.hover.updateJets(this.root,this.backward,this.sideways);
+    this.hover.updateJets(this.root,this.backward,this.sideways,this.flare);
     this.arrows.render();
+  }
+
+  /** The shoulder plates ride part of the way up with the arms, but do not twist with them. */
+  coverShoulders() {
+    for (const { guard, arm } of this.rig.limbs) {
+      this.alignment.setFromUnitVectors(down,this.local.copy(down).applyQuaternion(arm.quaternion));
+      guard.quaternion.identity().slerp(this.alignment,settings.shoulderShare);
+    }
   }
 
   private applyBase(alpha: number, alignWeight: number) {
@@ -233,7 +273,9 @@ export class PoseSystem {
     neck.quaternion.setFromAxisAngle(X,degToRad(p.lookUp));
     head.quaternion.identity();
 
-    for (const { sign,arm,elbow,lowerArm,wrist,hip,knee,ankle } of limbs) {
+    const shoulders = suitTuning.proportions.shoulderHeight-suitTuning.pivots.chest;
+    for (const { sign,collarbone,arm,elbow,lowerArm,wrist,hip,knee,ankle } of limbs) {
+      collarbone.position.set(0,shoulders,0);
       setJoint(arm.quaternion,p.reach-sign*p.swing,0,p.spread+sign*p.sideReach);
       elbow.quaternion.setFromAxisAngle(X,degToRad(p.elbow));
       lowerArm.quaternion.setFromAxisAngle(Y,degToRad(p.palmTurn));

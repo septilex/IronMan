@@ -106,10 +106,16 @@ export class JointLimits {
     this.highlighted.clear();
   }
 
+  /** Spread the bend along the spine. Safe to repeat, so a hand can be placed from the final chest. */
+  shareSpine(rig: PoseRig) {
+    const { spine } = settings.limits;
+    this.chain(rig.spine, rig.torso, settings.spineShare, -spine.forward, spine.backward, spine.side, spine.twist);
+  }
+
   apply(rig: PoseRig) {
     this.clear();
-    const { spine, head, shoulder, elbow, forearm, wrist, hip, knee, ankle } = settings.limits;
-    this.chain(rig.spine, rig.torso, settings.spineShare, -spine.forward, spine.backward, spine.side, spine.twist);
+    const { head, shoulder, elbow, forearm, wrist, hip, knee, ankle } = settings.limits;
+    this.shareSpine(rig);
     this.chain(rig.neck, rig.head, settings.neckShare, -head.pitch, head.pitch, head.tilt, head.turn);
     for (const limb of rig.limbs) {
       const { arm, lowerArm, hip: thigh, knee: shin, ankle: foot } = limb;

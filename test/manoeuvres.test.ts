@@ -57,14 +57,14 @@ describe('assisted manoeuvres', () => {
     expect(suit.mode).toBe('Hover');
   });
 
-  it.each(['KeyA', 'KeyD'])('double-tapping %s rolls once without changing the path', (key) => {
+  it.each(['KeyA', 'KeyD'])('double-tapping %s rolls once and keeps steering', (key) => {
     let suit = tick(flying(), ['KeyB', key], [key]);
     for (let i = 0; i < 5; i++) suit = tick(suit, ['KeyB']);
     let reference = suit;
     for (let i = 1; i <= 36; i++) {
-      const steering = ['KeyB', 'ArrowRight'];
+      const steering = ['KeyB', key];
       reference = tick(reference, steering);
-      suit = i === 1 ? tick(suit, [...steering, key], [key]) : tick(suit, steering);
+      suit = i === 1 ? tick(suit, steering, [key]) : tick(suit, steering);
       expect(suit.velocity.distanceTo(reference.velocity)).toBeLessThan(1e-8);
       expect(suit.position.distanceTo(reference.position)).toBeLessThan(1e-8);
       if (i === 9) {
@@ -183,7 +183,7 @@ function flyRoute() {
     [1, ['KeyB', 'KeyD']], [5, ['KeyB']], [1, ['KeyB', 'KeyD']], [113, ['KeyB']],
     [24, ['KeyB', 'KeyQ']], [120, ['KeyB']], [80, ['KeyS']],
   ];
-  const checkpoint = new Vector3(-62, TOWER.height + 18, 44);
+  const checkpoint = new Vector3(-75.5, TOWER.height + 18, 44);
   let suit = createSuitState(new Vector3(TOWER.x, TOWER.height, TOWER.z));
   let last: string[] = [];
   let ticks = 0;

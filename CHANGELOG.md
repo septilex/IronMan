@@ -2,6 +2,31 @@
 
 One entry per `PHYSICS_VERSION` (see `src/flight/tuning.ts`).
 
+## 8 (WASD moves, arrows look)
+WASD is now the only movement cluster. In Flight, A/D turn and bank instead of holding a roll;
+double-tap still barrel rolls, and now also carries him a little that way. The arrow keys no
+longer steer: they swing the camera all the way around him, and R returns it. Pitch is mouse,
+Space and C, so `lookRate` and `invertPitch` are gone. Levelling now switches off fully at the
+hardest mouse pull, which keeps mouse loops straight. Speeds and turn rates are unchanged.
+
+Also in version 8, visual only: a third hover rest appears now and then (every 49 seconds, first
+after 14), with one shin folded back, that side's palm open to the front and the other hand a fist. The suit was reproportioned to new front and back references: slimmer upper
+arms, thighs and waist, shoulders that slope from the neck, darker crimson metal, paler gold,
+silver piping and teal lights. The helmet follows its own close-up reference: deep V on the
+forehead, separate eye sockets, split lip and chin, no ear discs, and a plated neck in an open collar.
+The torso was then rebuilt as one continuous body measured from the references, so the chest no
+longer swells over a pinched waist: stepped belly and lower back folds, angular shoulder blades,
+rounder buttocks, legs that run up into the hips, and a wider cheek, lip and jaw. Shoulder plates
+now ride up with the arms. Panel lines are cut from a sharper map with shaded valleys.
+
+## 7 (Running and landing)
+Ground and landing only; flying is unchanged. He moves like 300 kg of armour: a slow 1.8 m/s
+walk that builds over about 1.6 seconds into a 10.5 m/s sprint, then a 3.4 m skid to stop.
+The first try (2.5 and 9 m/s, quick to start) felt too light in playtest. Landing
+can be steered and keeps its speed along the ground, so he touches down running. Shift+C in
+Hover drops hard. Touching down at 8 m/s or more gives a three-point landing with a 1.2 s
+recovery, camera shake and dust; slower descents just bend the knees.
+
 ## 6 (Stop feel refinement)
 Softened the held-S stop after playtest feedback: the flare now lasts 0.9 seconds,
 braking eases in and out, and the smaller 35-degree pitch settles upright before Hover.

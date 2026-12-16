@@ -49,7 +49,7 @@ Any public release ships an ORIGINAL suit, tower and AI voice. No Marvel assets,
 | Collision | Rapier (`@dimforge/rapier3d-compat`) for shape casts only; later ground character controller | 🧪 |
 | Orientation | Quaternions only. No Euler angles in flight code | ✅ |
 | Sim loop | Fixed 60 Hz timestep + render interpolation; deterministic | ✅ |
-| Steering | Mouse-aim reticle + arrow keys (direct pitch/turn), both always active; auto-bank | 🧪 |
+| Steering | Mouse-aim reticle + A/D (direct turn), both always active; auto-bank | 🧪 |
 | Velocity | Blend velocity toward nose × targetSpeed by `grip` (main feel constant) | 🧪 |
 | Collision at speed | Swept capsule every tick; slide < ~25 m/s, Impact state above | 🧪 |
 | Camera | Separate rig, critically damped spring, follows velocity in fast flight, up-vector blends to world up, speed FOV 60→80°, sphere-cast anti-clip | 🧪 |
@@ -63,16 +63,22 @@ Cruise / Fast / Boost are speed bands inside Flight.
 ## Speed bands (starting values, tune freely)
 Hover 0–8 m/s · Cruise ~40 · Fast ~90 · Boost ~180 m/s
 
+## Ground and landing (physics version 7)
+Moves like a huge man in a 300 kg suit. Walk 1.8 m/s · Run 10.5 m/s, built up from the walk; skids to a stop. Touchdown under 8 m/s is soft and can be taken
+running; at 8 m/s or more it is a three-point landing.
+
 ## Controls
 | Input | Ground | Hover | Flight |
 |---|---|---|---|
 | Mouse | Look | Heading | Aim reticle |
-| Arrows | Look | Turn heading | ↑↓ pitch, ←→ turn (reticle snaps to nose while held); invert-pitch option |
+| Arrows | Swing the camera around him, all modes; it stays where you leave it | ← | ← |
+| R | Camera back behind him, all modes | ← | ← |
 | W/S | Walk | Fwd/back | Throttle / brake (hold S = sudden stop) |
-| A/D | Strafe | Strafe | Roll (double-tap = barrel roll) |
+| A/D | Strafe | Strafe | Turn left / right (reticle snaps to nose while held; double-tap = barrel roll) |
 | Space | Jump | Ascend | Pitch-up assist |
 | C | Crouch | Descend | Descend |
 | Shift | Run | Take off | Fast flight (hold) |
+| Shift+C | — | Hard drop (three-point landing) | — |
 | B | — | — | Boost (hold); release → back to Fast/Cruise |
 | Q | — | — | 180° reversal |
 | Esc | Pause / release pointer lock | | |

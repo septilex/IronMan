@@ -26,7 +26,7 @@ export interface SuitState {
   bank: number;
   /** Unit world direction the player points at: the reticle in Flight, else the look direction. */
   aim: Vector3;
-  /** The reticle rides on the nose: set by the arrow keys, cleared by mouse, Space or C. */
+  /** The reticle rides on the nose: set by A and D, cleared by mouse, Space or C. */
   aimOnNose: boolean;
   manoeuvre: Manoeuvre | null;
   rollTap: { direction: number; time: number } | null;
@@ -34,6 +34,8 @@ export interface SuitState {
   brakeTime: number;
   /** Age of the last Boost start, in simulation seconds. */
   boost: { held: boolean; age: number } | null;
+  /** Speed into the surface at the last touchdown. Null in the air. `modeTime` is its age. */
+  touchdown: { speed: number } | null;
 }
 
 export const SUIT_HEIGHT = 2;
@@ -55,6 +57,7 @@ export function createSuitState(feet: Vector3): SuitState {
     rollTap: null,
     brakeTime: 0,
     boost: null,
+    touchdown: null,
   };
 }
 

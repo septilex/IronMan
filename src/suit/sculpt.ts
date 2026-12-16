@@ -26,12 +26,48 @@ export class Sculpt {
   private angles: number[] = [];
   private part: string;
   private emitter?: Object3D;
-  private fingerOffsets: { first: number; last: number; knuckle: number; length: number; depth: number; curl: number }[] = [];
+  private fingerOffsets: { first: number; last: number; knuckle: number; length: number; depth: number; curl: number; across: number }[] = [];
+  private thumb?: { first: number; last: number };
 
   get vertexCount() { return this.positions.length / 3; }
 
-  finger(first: number, knuckle: number, length: number, depth: number, curl: number) {
-    this.fingerOffsets.push({ first, last: this.vertexCount, knuckle, length, depth, curl });
+  finger(first: number, knuckle: number, length: number, depth: number, curl: number, across: number) {
+    this.fingerOffsets.push({ first, last: this.vertexCount, knuckle, length, depth, curl, across });
+  }
+
+  foldThumb(first: number) { this.thumb = { first, last: this.vertexCount }; }
+
+  /** Roll each finger up through its three joints and lay the thumb across them. */
+  private fist(positions: number[], normals: number[]) {
+    const { joints, bends, softness, thumb } = settings.armour.fist;
+    const shape = new Float32Array(positions.length), shading = new Float32Array(positions.length);
+    for (const part of this.fingerOffsets) {
+      const bendAt = (t: number) => joints.reduce((sum,joint,i) =>
+        sum+MathUtils.degToRad(bends[i]!)*MathUtils.smoothstep(t,joint-softness,joint+softness),0);
+      for (let i = part.first; i < part.last; i++) {
+        const x = positions[3*i]!, y = positions[3*i+1]!;
+        const t = (part.knuckle-y)/part.length;
+        const steps = 48, d = t/steps;
+        let cx = part.across, cy = part.knuckle;
+        for (let s = 0; s < steps; s++) {
+          const a = bendAt((s+0.5)*d);
+          cx -= Math.sin(a)*d*part.length;
+          cy -= Math.cos(a)*d*part.length;
+        }
+        const a = bendAt(t), out = x-(part.across-part.curl*t*t);
+        shape[3*i] = cx+out*Math.cos(a)-x;
+        shape[3*i+1] = cy-out*Math.sin(a)-y;
+        shape[3*i+2] = part.depth*(settings.armour.fingerSpread-1)*t;
+        const nx = normals[3*i]!, ny = normals[3*i+1]!;
+        shading[3*i] = nx*Math.cos(a)+ny*Math.sin(a)-nx;
+        shading[3*i+1] = ny*Math.cos(a)-nx*Math.sin(a)-ny;
+      }
+    }
+    if (this.thumb) for (let i = this.thumb.first; i < this.thumb.last; i++) {
+      const t = MathUtils.clamp((thumb.base-positions[3*i+1]!)/thumb.length,0,1)**1.5;
+      thumb.move.forEach((move,axis) => { shape[3*i+axis] = move*t; });
+    }
+    return { shape, shading };
   }
 
   constructor(private node: Object3D, private originY = 0, private originX = 0) {
@@ -89,10 +125,15 @@ export class Sculpt {
           fan[3*i+2] = -part.depth*t;
         }
       }
+      const { shape, shading } = this.fist(this.positions,normals);
+      // Vertices split for the UV wrap have to follow the ones they came from.
+      for (const [from,to] of split) for (const values of [straight,bend,fan,shape,shading]) {
+        values.copyWithin(3*to,3*from,3*from+3);
+      }
+      const still = new Float32Array(this.positions.length);
       geometry.morphTargetsRelative = true;
-      geometry.morphAttributes.position = [
-        new Float32BufferAttribute(straight,3), new Float32BufferAttribute(bend,3), new Float32BufferAttribute(fan,3),
-      ];
+      geometry.morphAttributes.position = [straight,bend,fan,shape].map(values => new Float32BufferAttribute(values,3));
+      geometry.morphAttributes.normal = [still,still,still,shading].map(values => new Float32BufferAttribute(values,3));
     }
     const mesh = new Mesh(geometry, material);
     mesh.name = this.node.name + ' shell';
@@ -131,10 +172,22 @@ export class Sculpt {
     }
   }
 
-  /** Loft asymmetric elliptical sections. Return the same surface for fitting armour to it. */
-  loft(sections: Section[], cols: number, tone: Tone | ((row:number)=>Tone) = 'shell', fullness = 1,
-       sculpt?: (angle: number, y: number, front: number) => number, openBottom = false): Surface {
-    const at: Surface = (angle, y, lift) => {
+  /** Wrap a surface all the way round between two edges that can rise and fall with the angle.
+   * The lower edge turns in by `hem` mm, so it reads as thick plate over the part beneath. */
+  skin(at: Surface, cols: number, rows: number, low: (angle: number)=>number, high: (angle: number)=>number,
+       tone: Tone = 'shell', hem = 6, lift = 0) {
+    const turn = [0,0.003,0.012,0.028];
+    this.grid(cols,rows,(u,v) => {
+      const a = u*360, j = Math.round(v*rows), start = turn.length-1;
+      const t = j <= start ? turn[j]! : MathUtils.lerp(turn[start]!,1,(j-start)/(rows-start));
+      return at(a,MathUtils.lerp(low(a),high(a),t),lift-hem*(1-MathUtils.smoothstep(Math.min(j,start),0,start)));
+    },tone,true);
+  }
+
+  /** The surface through asymmetric elliptical sections, without building it. */
+  static through(sections: Section[], fullness = 1,
+                 sculpt?: (angle: number, y: number, front: number) => number): Surface {
+    return (angle, y, lift) => {
       let i = 1;
       while (i < sections.length - 1 && sections[i]![0] < y) i++;
       const a = sections[i - 1]!, b = sections[i]!;
@@ -150,15 +203,22 @@ export class Sculpt {
         angle,
       ];
     };
+  }
+
+  /** Loft asymmetric elliptical sections. Return the same surface for fitting armour to it. */
+  loft(sections: Section[], cols: number, tone: Tone | ((row:number)=>Tone) = 'shell', fullness = 1,
+       sculpt?: (angle: number, y: number, front: number) => number, openBottom = false): Surface {
+    const at = Sculpt.through(sections,fullness,sculpt);
     const n = sections.length - 1;
     this.grid(cols, n, (u, v) => at(u * 360, sections[Math.round(v * n)]![0], 0),
       tone, true, false, sections[n]![1] === 0);
-    // Close exposed ends with a flat cap, keeping the rim normals separate.
+    // Close exposed ends with a flat cap, keeping the rim normals separate. A deep bend shows
+    // the caps of armour parts, so they look like the inside of a joint.
     for (const end of [0, n]) {
       const [y, radius, , z = 0, x = 0] = sections[end]!;
       if (!radius || (end===0 && openBottom)) continue;
       this.grid(cols, 1, (u, v) => v ? [x, y, z] : at(360 * u, y, 0),
-        tone==='shell' || tone==='plate' ? 'red' : tone, true, end === 0, true);
+        tone==='shell' || tone==='plate' ? 'joint' : tone, true, end === 0, true);
     }
     return at;
   }
@@ -205,4 +265,18 @@ export class Sculpt {
         settings.armour.relief * elevation);
     }, tone, true, area < 0, true);
   }
+}
+
+/** A raised ribbon on the right, or mirrored to the left. Rows give [near angle, far angle, height]. */
+export function strip(mesh: Sculpt, at: Surface, side: number, rows: [number,number,number][], relief: number,
+                      tone: Tone, steps = 12) {
+  const along = (v: number, k: 0 | 1 | 2) => {
+    const x = v*(rows.length-1), i = Math.min(rows.length-2,Math.floor(x));
+    return MathUtils.lerp(rows[i]![k],rows[i+1]![k],x-i);
+  };
+  mesh.grid(6,steps,(u,v)=>{
+    const across = side > 0 ? u : 1-u;
+    const edge = Math.min(MathUtils.smoothstep(Math.min(u,1-u),0,0.3),MathUtils.smoothstep(Math.min(v,1-v),0,0.08));
+    return at(side*MathUtils.lerp(along(v,0),along(v,1),across),along(v,2),0.4+relief*edge);
+  },tone);
 }

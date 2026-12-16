@@ -8,8 +8,10 @@ import type { MovingSideways } from './movingSideways';
 import { suitTuning } from './suitTuning';
 
 const settings = suitTuning.poses.staticHover.jets;
+const upright = suitTuning.poses.staticHover.tall.jets;
+const glide = suitTuning.poses.staticHover.poised.jets;
 const resolution = 64;
-const { lerp } = MathUtils;
+const { lerp, smoothstep } = MathUtils;
 const down = new Vector3(0,-1,0);
 const reverse = suitTuning.poses.movingBackward.jets;
 
@@ -32,6 +34,7 @@ export class HoverJets {
   private readonly direction = new Vector3();
   private readonly aim = new Quaternion();
   private readonly tint = new Color();
+  private readonly hue = new Color();
   private readonly geometry = plumeGeometry();
   private readonly map = new DataTexture(new Uint8Array(resolution*resolution*4),resolution,resolution);
   private readonly jets = Array.from({length:4}, () => {
@@ -46,8 +49,14 @@ export class HoverJets {
     }));
     plume.material.forceSinglePass = true;
     plume.visible = false;
-    return { sprite, plume, pulse: 0, lens: null as Object3D | null };
+    return { sprite, plume, pulse: 0, open: 1, lens: null as Object3D | null };
   });
+  /** 0..1 on the way down to a landing, when the jets burn hard against the fall. */
+  approach = 0;
+  /** 0..1 while standing tall, which rests the palms and stretches the boot jets. */
+  tall = 0;
+  /** 0..1 in the poised rest: short palm flares, and boot jets that trail behind him. */
+  poised = 0;
   private taper = NaN;
   private softness = NaN;
 
@@ -73,8 +82,9 @@ export class HoverJets {
     }
   }
 
-  correction(sign: number, pulse: number) {
-    this.jets[sign < 0 ? 0 : 2]!.pulse = pulse;
+  /** `open` is 0 for a fist, whose palm stays dark in the poised rest. */
+  hand(sign: number, pulse: number, open: number) {
+    Object.assign(this.jets[sign < 0 ? 0 : 2]!,{pulse,open});
   }
 
   private paint() {
@@ -88,7 +98,11 @@ export class HoverJets {
         const u = (2*(x+0.5)/resolution-1)/width;
         const intensity = t*Math.exp(-this.softness*u*u);
         const i = (y*resolution+x)*4;
-        pixels[i] = pixels[i+1] = pixels[i+2] = 255;
+        // White-hot down the middle, cooling to the flame's own colour at the edges and tip.
+        const heat = smoothstep(intensity,0.15,0.75);
+        pixels[i] = 255;
+        pixels[i+1] = 255*lerp(settings.edgeGreen,1,heat);
+        pixels[i+2] = 255*lerp(settings.edgeBlue,1,heat);
         pixels[i+3] = 255*intensity;
       }
     }
@@ -101,10 +115,11 @@ export class HoverJets {
     const across = sideways.weight, drive = 1-(1-backward.weight)*(1-across);
     const lateral = sideways.pose.jets;
     if ((weight || drive) && (settings.taper !== this.taper || settings.softness !== this.softness)) this.paint();
+    const tall = this.tall*(1-this.approach), poised = this.poised*(1-this.approach);
     for (const [i,jet] of this.jets.entries()) {
-      const { sprite, plume, lens, pulse } = jet;
-      sprite.visible = weight > 0 && !drive;
-      plume.visible = drive > 0;
+      const { sprite, plume, lens, pulse, open } = jet;
+      plume.visible = drive > 0 || (weight > 0 && poised > 0);
+      sprite.visible = weight > 0 && !plume.visible;
       if (!lens) continue;
       const palm = i%2 === 0;
       const sign = i < 2 ? -1 : 1;
@@ -117,7 +132,7 @@ export class HoverJets {
         this.direction.copy(down);
         if (!worldAligned) this.direction.transformDirection(root.matrixWorld);
         this.direction.transformDirection(this.inverse.copy(lens.parent!.matrixWorld).invert());
-        lens.quaternion.slerp(this.aim.setFromUnitVectors(down,this.direction),weight);
+        lens.quaternion.slerp(this.aim.setFromUnitVectors(down,this.direction),weight*(1-poised*glide.alongSole));
         if (backward.weight) {
           this.direction.copy(backward.exhaust).transformDirection(root.matrixWorld).transformDirection(this.inverse);
           lens.quaternion.slerp(this.aim.setFromUnitVectors(down,this.direction),backward.weight);
@@ -128,10 +143,12 @@ export class HoverJets {
           lens.quaternion.slerp(this.aim.setFromUnitVectors(down,this.direction),across);
         }
       }
-      const power = palm ? settings.palmPower : settings.bootPower;
-      const length = palm ? settings.palmLength : settings.bootLength;
-      const correction = 1 + pulse*settings.correctionPower;
-      if (drive) {
+      const mix = (thrust: number, stand: number, rare: number) => thrust*(1-tall-poised)+stand*tall+rare*poised;
+      const power = palm ? mix(settings.palmPower,0,glide.palmPower*open) : mix(settings.bootPower,upright.bootPower,glide.bootPower);
+      const length = palm ? mix(settings.palmLength,0,glide.palmLength*open) : mix(settings.bootLength,upright.bootLength,glide.bootLength);
+      const correction = (1 + pulse*settings.correctionPower)*lerp(1,suitTuning.animation.landingFlare,this.approach);
+      this.hue.set(settings.colour).lerp(this.tint.set(upright.colour),tall).lerp(this.tint.set(glide.colour),poised);
+      if (plume.visible) {
         lens.updateWorldMatrix(false,false);
         this.direction.set(palm ? -1 : 0,palm ? 0 : -1,0).transformDirection(lens.matrixWorld)
           .transformDirection(this.inverse.copy(root.matrixWorld).invert());
@@ -144,17 +161,19 @@ export class HoverJets {
         const work = back*(1+(palm ? backward.pulses[i/2]! : 0)*reverse.correctionPower);
         const role = sideways.role(sign);
         const push = Math.max(across,sideways.thrust-back)*(1+(palm ? sideways.pulses[i/2]! : 0)*lateral.correctionPower);
-        const share = across/drive;
-        const width = palm ? lerp(reverse.palmWidth,lateral.palmWidth,share) : lerp(reverse.bootWidth,lateral.bootWidth,share);
+        const share = drive && across/drive;
+        const still = palm ? settings.palmWidth : settings.bootWidth;
+        const moving = palm ? lerp(reverse.palmWidth,lateral.palmWidth,share) : lerp(reverse.bootWidth,lateral.bootWidth,share);
+        const width = poised ? lerp(still,moving,drive) : moving;
         plume.scale.set(width,length*residual+(palm ? reverse.palmLength : reverse.bootLength)*work+
           (palm ? role.palmLength : role.bootLength)*push,width);
         plume.material.color.set(reverse.colour).lerp(this.tint.set(lateral.colour),share)
-          .multiplyScalar(power*residual+work*(palm ? reverse.palmPower : reverse.bootPower)+
+          .lerp(this.hue,poised*(1-drive)).multiplyScalar(power*residual+work*(palm ? reverse.palmPower : reverse.bootPower)+
             push*role.power*(palm ? lateral.palmPower : lateral.bootPower));
         continue;
       }
-      sprite.material.color.set(settings.colour).multiplyScalar(power*weight*correction);
-      sprite.scale.set(palm ? settings.palmWidth : settings.bootWidth,length*weight*correction,1);
+      sprite.material.color.copy(this.hue).multiplyScalar(power*weight*correction);
+      sprite.scale.set(palm ? settings.palmWidth : lerp(settings.bootWidth,upright.bootWidth,tall),length*weight*correction,1);
     }
   }
 }

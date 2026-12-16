@@ -6,6 +6,7 @@ import { createLoop, TICK_DT } from './core/loop';
 import { createTuningPanel, Readout } from './debug/panel';
 import { Reticle } from './debug/reticle';
 import { BoostEffects } from './flight/boostEffects';
+import { LandingDust } from './flight/landingDust';
 import { createCollisionWorld } from './flight/collision';
 import { bandOf, stepSuit } from './flight/controller';
 import { altitudeOf, createSuitState, type SuitState } from './flight/state';
@@ -40,6 +41,7 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
   const { root: suitMesh, stats: suitStats, rebuild, illuminate, animation } = createSuit(reflections.texture);
   scene.add(suitMesh);
   const effects = new BoostEffects(scene, suitMesh, tuning);
+  const dust = new LandingDust(scene, tuning);
 
   const camera = new THREE.PerspectiveCamera(suitTuning.camera.hover.fov, 1, 0.3, 4000);
   const frameSuit = createForegroundLens(suitMesh);
@@ -70,13 +72,14 @@ async function start(readoutElement: HTMLElement, reticleElement: HTMLElement): 
       const controls = input.sample();
       suit = stepSuit(suit, controls, tuning, collisions, TICK_DT);
       animation.tick(suit, controls, TICK_DT);
-      rig.tick(suit, TICK_DT);
+      rig.tick(suit, TICK_DT, animation.gait.impact, controls);
     },
     render(alpha, frameSeconds) {
       suitMesh.position.lerpVectors(previousSuit.position, suit.position, alpha);
       suitMesh.quaternion.slerpQuaternions(previousSuit.orientation, suit.orientation, alpha);
       animation.render(alpha);
       effects.render(previousSuit, suit, alpha, animation.bootCentre);
+      dust.render(suit);
       rig.render(suitMesh.position, alpha);
       frameSuit(rig.suitZoom);
       aim.lerpVectors(previousSuit.aim, suit.aim, alpha).normalize();
