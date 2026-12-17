@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Midtown · Stage A image review</title>
+<style>
+*{box-sizing:border-box}body{background:#10181f;color:#f6f4ec;font:16px/1.55 system-ui,sans-serif;margin:0 auto;padding:3vw;max-width:1650px}
+header{border-top:3px solid #eeb770;padding:25px 0 10px}h1{font:normal clamp(32px,4.5vw,78px)/1.15 Georgia,serif;margin:12px 0}
+nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center;position:sticky;top:0;background:#10181ff5;border-bottom:1px solid #43515b;padding:13px 0;z-index:2}
+button,nav a{background:none;border:1px solid #51656d;color:#d1dade;padding:8px 14px;border-radius:6px;font:500 14px system-ui;text-decoration:none;cursor:pointer}
+button[aria-pressed=true],nav a:hover{background:#b1e3df;color:#11252e}span,small{font:600 13px ui-monospace,monospace;color:#f1bb78;letter-spacing:1.8px;margin-right:16px}
+article{padding:2.5vw 0;border-bottom:1px solid #43515b;scroll-margin-top:90px}h2{font-size:clamp(21px,2vw,34px);font-weight:500}
+.pair{display:grid;grid-template-columns:1.7fr 1fr;gap:16px}figure{margin:0}figure a{display:block;height:min(32vw,550px);background:#091016}
+img{display:block;width:100%;height:100%;object-fit:contain}figcaption{font:14px monospace;padding-top:9px;color:#b1e3df}
+p{color:#c1cdd4;max-width:90ch}button:focus-visible,a:focus-visible{outline:3px solid #eeb770}
+@media(max-width:750px){.pair{grid-template-columns:1fr 1fr;gap:6px}nav a{display:none}figcaption{font-size:11px}figure a{height:35vw}}
+</style></head>
+<body><header><small>MANHATTAN &nbsp; / &nbsp; 7B &nbsp; / &nbsp; STAGE A</small><h1>Midtown from street to skyline</h1>
+<p>Seven survey views paired with the local reference photographs. Choose a renderer and open any image at its original size.</p></header>
+<nav><button aria-pressed="true" data-backend="WebGPU">WebGPU</button><button aria-pressed="false" data-backend="WebGL">WebGL 2</button>
+<a href="#roof">Roof</a><a href="#street">Street</a><a href="#midtown">200 m</a><a href="#aerial">500 m</a><a href="#tower">Tower</a><a href="#river">River</a><a href="#park">Park</a></nav>
+<article id="roof"><h2><span>01</span>Roof and launch pad</h2>
+<div class="pair"><figure><a href="shots/WebGPU-roof.png"><img data-shot="roof" src="shots/WebGPU-roof.png" alt="Roof and launch pad"></a><figcaption>Game · 1920 × 1080</figcaption></figure>
+<figure><a href="../../reference/city/rooftop_01_pool-terrace-golden-hour-glass-tower.jpg"><img src="../../reference/city/rooftop_01_pool-terrace-golden-hour-glass-tower.jpg" alt="Reference for Roof and launch pad"></a><figcaption>rooftop_01</figcaption></figure></div>
+<p>The photo establishes roof scale and the view past the parapet. The landing deck, lighting and markings are original.</p></article>
+<article id="street"><h2><span>02</span>Fifth Avenue · low pass</h2>
+<div class="pair"><figure><a href="shots/WebGPU-street.png"><img data-shot="street" src="shots/WebGPU-street.png" alt="Fifth Avenue · low pass"></a><figcaption>Game · 1920 × 1080</figcaption></figure>
+<figure><a href="../../reference/city/street_01_midtown-avenue-cabs-crosswalk.jpg"><img src="../../reference/city/street_01_midtown-avenue-cabs-crosswalk.jpg" alt="Reference for Fifth Avenue · low pass"></a><figcaption>street_01</figcaption></figure></div>
+<p>Compare the lane spacing, zebra bars, concrete joints and the width of the avenue. Traffic and facades are deferred.</p></article>
+<article id="midtown"><h2><span>03</span>Intersection · 200 m</h2>
+<div class="pair"><figure><a href="shots/WebGPU-midtown.png"><img data-shot="midtown" src="shots/WebGPU-midtown.png" alt="Intersection · 200 m"></a><figcaption>Game · 1920 × 1080</figcaption></figure>
+<figure><a href="../../reference/city/aerial_03_street-and-brick-rooftops-ac-units.jpg"><img src="../../reference/city/aerial_03_street-and-brick-rooftops-ac-units.jpg" alt="Reference for Intersection · 200 m"></a><figcaption>aerial_03</figcaption></figure></div>
+<p>Roadbed and sidewalk outlines come from the city survey. Striping is derived from the connecting streets.</p></article>
+<article id="aerial"><h2><span>04</span>Midtown · 500 m</h2>
+<div class="pair"><figure><a href="shots/WebGPU-aerial.png"><img data-shot="aerial" src="shots/WebGPU-aerial.png" alt="Midtown · 500 m"></a><figcaption>Game · 1920 × 1080</figcaption></figure>
+<figure><a href="../../reference/city/aerial_04_central-park-and-midtown-hazy-afternoon.jpg"><img src="../../reference/city/aerial_04_central-park-and-midtown-hazy-afternoon.jpg" alt="Reference for Midtown · 500 m"></a><figcaption>aerial_04</figcaption></figure></div>
+<p>The lake, lawns and paths reveal the park edge. The grey blocks beyond the square show the limit of this slice.</p></article>
+<article id="tower"><h2><span>05</span>Tower and glass</h2>
+<div class="pair"><figure><a href="shots/WebGPU-tower.png"><img data-shot="tower" src="shots/WebGPU-tower.png" alt="Tower and glass"></a><figcaption>Game · 1920 × 1080</figcaption></figure>
+<figure><a href="../../reference/city/facade-stone_01_ornate-masonry-corner-with-glass-tower.jpg"><img src="../../reference/city/facade-stone_01_ornate-masonry-corner-with-glass-tower.jpg" alt="Reference for Tower and glass"></a><figcaption>facade-stone_01</figcaption></figure></div>
+<p>The reference shows the contrast between glass and masonry. It does not resolve curtain-wall details. The folded crown is an original design.</p></article>
+<article id="river"><h2><span>06</span>East River</h2>
+<div class="pair"><figure><a href="shots/WebGPU-river.png"><img data-shot="river" src="shots/WebGPU-river.png" alt="East River"></a><figcaption>Game · 1920 × 1080</figcaption></figure>
+<figure><a href="../../reference/city/water_02_east-river-red-arch-bridge-boats-clouds.jpg"><img src="../../reference/city/water_02_east-river-red-arch-bridge-boats-clouds.jpg" alt="Reference for East River"></a><figcaption>water_02</figcaption></figure></div>
+<p>Compare green-blue water, reflected sky and the near-shore foam. The boat wake in the photo is a separate effect.</p></article>
+<article id="park"><h2><span>07</span>Park and paths</h2>
+<div class="pair"><figure><a href="shots/WebGPU-park.png"><img data-shot="park" src="shots/WebGPU-park.png" alt="Park and paths"></a><figcaption>Game · 1920 × 1080</figcaption></figure>
+<figure><a href="../../reference/city/park_01_central-park-reservoir-wide-aerial.jpg"><img src="../../reference/city/park_01_central-park-reservoir-wide-aerial.jpg" alt="Reference for Park and paths"></a><figcaption>park_01</figcaption></figure></div>
+<p>Compare the water and ground palette. The survey shows the southern park. The reference shows the reservoir. Trees are deferred.</p></article>
+<script>
+for(const button of document.querySelectorAll('button')) button.onclick=()=>{
+  for(const b of document.querySelectorAll('button')) b.setAttribute('aria-pressed',String(b===button));
+  for(const image of document.querySelectorAll('[data-shot]')) {
+    image.src='shots/'+button.dataset.backend+'-'+image.dataset.shot+'.png';
+    image.parentElement.href=image.src;
+  }
+};
+</script></body></html>

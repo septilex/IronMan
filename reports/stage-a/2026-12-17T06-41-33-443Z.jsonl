@@ -1,0 +1,22 @@
+{"time":"2026-12-17T06:41:34.844Z","kind":"page","version":"/assets/index-Dckghvkr.js","measuring":false,"webgl":false,"browser":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"}
+{"time":"2026-12-17T06:41:34.857Z","kind":"wake","held":true}
+{"time":"2026-12-17T06:41:40.960Z","kind":"views","backend":"WebGPU"}
+{"time":"2026-12-17T06:41:41.273Z","kind":"page","version":"/assets/index-Dckghvkr.js","measuring":false,"webgl":true,"browser":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"}
+{"time":"2026-12-17T06:41:41.276Z","kind":"wake","held":true}
+{"time":"2026-12-17T06:41:45.597Z","kind":"views","backend":"WebGL"}
+{"time":"2026-12-17T06:43:25.750Z","kind":"page","version":"/assets/index-BYFgK6SR.js","measuring":false,"webgl":false,"browser":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"}
+{"time":"2026-12-17T06:43:25.761Z","kind":"wake","held":true}
+{"time":"2026-12-17T06:43:28.661Z","kind":"views","backend":"WebGPU"}
+{"time":"2026-12-17T06:43:28.958Z","kind":"page","version":"/assets/index-BYFgK6SR.js","measuring":false,"webgl":true,"browser":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"}
+{"time":"2026-12-17T06:43:28.965Z","kind":"wake","held":true}
+{"time":"2026-12-17T06:43:31.757Z","kind":"views","backend":"WebGL"}
+{"time":"2026-12-17T06:44:55.794Z","kind":"page","version":"/assets/index-CO9Sjw4I.js","measuring":false,"webgl":false,"browser":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"}
+{"time":"2026-12-17T06:44:55.796Z","kind":"wake","held":true}
+{"time":"2026-12-17T06:44:59.690Z","kind":"views","backend":"WebGPU"}
+{"time":"2026-12-17T06:44:59.956Z","kind":"page","version":"/assets/index-CO9Sjw4I.js","measuring":false,"webgl":true,"browser":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"}
+{"time":"2026-12-17T06:44:59.958Z","kind":"wake","held":true}
+{"time":"2026-12-17T06:45:02.646Z","kind":"views","backend":"WebGL"}
+{"time":"2026-12-17T06:46:01.056Z","kind":"page","version":"/assets/index-CO9Sjw4I.js","measuring":true,"webgl":false,"browser":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"}
+{"time":"2026-12-17T06:46:01.071Z","kind":"wake","held":true}
+{"time":"2026-12-17T06:46:05.537Z","kind":"ready","startup":"Ready 4884 ms | gap 388.8 ms (Finishing GPU work) | peak JS 270.3 MiB | map ready 2606 ms, gap 93.7 ms","backend":"WebGPU"}
+{"time":"2026-12-17T06:48:29.388Z","kind":"valid","fps":143.16,"worst":222.2}

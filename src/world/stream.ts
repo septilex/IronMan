@@ -4,6 +4,7 @@ import { distance, Handoff, priority } from './handoff';
 import { buffers, type Packed } from './packed';
 import type { Request } from './near.worker';
 import { tileMesh, type Island } from './island';
+import { createProps } from './props';
 
 const settings = tuning.streaming;
 export function streamCity(island: Island,renderer: THREE.WebGPURenderer,profile = false) {
@@ -20,19 +21,24 @@ export function streamCity(island: Island,renderer: THREE.WebGPURenderer,profile
   const upload = new THREE.Scene();
   const lens = new THREE.OrthographicCamera(-1,1,1,-1,0.1,1);
   const target = new THREE.RenderTarget(1,1);
-  const material = new THREE.MeshStandardMaterial({color:0xb6b6b6,flatShading:true,vertexColors:true,roughness:1});
+  const material = island.materials.near;
+  const props = createProps(island.decor);
+  const pending = new Map<Entry,Float32Array[]|undefined>();
   const device = (renderer.backend as {device?: {queue: {onSubmittedWorkDone(): Promise<void>}}}).device;
   const last = new THREE.Vector3(Infinity,0,0), heading = new THREE.Vector3();
   const current = new THREE.Vector3();
   const stats = {
     mode:'normal', near:0, bytes:0, failures:0, holes:0, late:0, closest:Infinity,
     times: [] as number[], maxAttached:0, maxUploaded:0, maxAttachMs:0,
+    attached:0, uploaded:0, attachMs:0, replies:0,
   };
   let sequence = 0, dirty = true, disposed = false, worker: Worker | undefined;
   let nextRetry = Infinity;
   function release(e: Entry) {
     if (e.state.phase==='near') stats.near--;
     const mesh = e.state.cancel();
+    props.remove(e.tile);
+    pending.delete(e);
     if (mesh) {
       mesh.removeFromParent();
       mesh.geometry.dispose();
@@ -60,6 +66,7 @@ export function streamCity(island: Island,renderer: THREE.WebGPURenderer,profile
       const job = jobs.get(data.token);
       jobs.delete(data.token);
       if (!job || job.entry.state.generation!==job.generation) return;
+      stats.replies++;
       if (data.packed) built.push({...job,packed:data.packed});
       else fail(job);
     };
@@ -72,7 +79,11 @@ export function streamCity(island: Island,renderer: THREE.WebGPURenderer,profile
     waiting.length = 0;
     last.copy(p);
     heading.copy(v);
+    // Skip distant, inactive cells before allocating scores or doing projections.
+    const reach=settings.radius+Math.min(settings.maxLead,settings.leadSeconds*Math.hypot(v.x,v.z))+size/2;
     for (const e of entries) {
+      if (e.state.phase==='far' && (Math.abs((e.tile.i+0.5)*size-p.x)>reach ||
+          Math.abs((e.tile.j+0.5)*size-p.z)>reach)) continue;
       const { corridor, time, d } = priority(e.tile,size,p,v,settings);
       if (corridor>settings.radius+settings.retention) {
         if (e.state.phase!=='far') release(e);
@@ -105,11 +116,13 @@ export function streamCity(island: Island,renderer: THREE.WebGPURenderer,profile
       const token = ++sequence;
       const data = island.archive.slice(tile.offset,tile.offset+tile.count*island.manifest.stride);
       const delay = stats.mode==='slow' ? 1800 : profile ? 50+data.byteLength*8000/50e6 : 0;
-      const request: Request = {token,tile,size,data,delay,fail:stats.mode==='failed'};
+      const styles = island.styles.slice(tile).slice().buffer;
+      const parapet = tuning.city.parapets.enabled ? tuning.city.parapets.height*(tuning.city.parapets.quality>=2?1:0) : 0;
+      const request: Request = {token,tile,size,data,styles,parapet,delay,fail:stats.mode==='failed'};
       jobs.set(token,{entry,generation:entry.state.start(),started:now});
       try {
         worker ??= launch();
-        worker.postMessage(request,[data]);
+        worker.postMessage(request,[data,styles]);
       } catch { resetWorker(); break; }
     }
   }
@@ -117,6 +130,8 @@ export function streamCity(island: Island,renderer: THREE.WebGPURenderer,profile
     const {entry:e,generation} = job;
     if (e.state.ready(generation)) {
       stats.near++;
+      props.add(e.tile,pending.get(e),size);
+      pending.delete(e);
       if (profile) stats.times.push(performance.now()-e.queued);
       stats.closest = Math.min(stats.closest,distance(e.tile,size,current));
     }
@@ -137,6 +152,7 @@ export function streamCity(island: Island,renderer: THREE.WebGPURenderer,profile
       try {
         const mesh = tileMesh(e.tile,size,packed,material);
         if (!e.state.stage(generation,mesh)) { mesh.geometry.dispose(); continue; }
+        pending.set(e,packed.props);
         mesh.visible=true;
         mesh.frustumCulled=false;
         upload.add(mesh);
@@ -158,7 +174,10 @@ export function streamCity(island: Island,renderer: THREE.WebGPURenderer,profile
     }
     stats.maxAttached=Math.max(stats.maxAttached,count);
     stats.maxUploaded=Math.max(stats.maxUploaded,bytes);
-    if (count) stats.maxAttachMs=Math.max(stats.maxAttachMs,performance.now()-start);
+    stats.attached=count;
+    stats.uploaded=bytes;
+    stats.attachMs=count ? performance.now()-start : 0;
+    stats.maxAttachMs=Math.max(stats.maxAttachMs,stats.attachMs);
   }
   function update(p: THREE.Vector3,v: THREE.Vector3,measure=true) {
     if (disposed) return;
@@ -168,13 +187,14 @@ export function streamCity(island: Island,renderer: THREE.WebGPURenderer,profile
         heading.distanceToSquared(v)*settings.leadSeconds**2>=settings.replanDistance**2) plan(p,v,now);
     send(now);
     attach();
+    props.update(p);
     if (measure) for (const e of live) {
       if (!e.state.far.visible && !e.state.near?.visible) stats.holes++;
       if (e.state.phase!=='near' && distance(e.tile,size,p)<settings.readyDistance) stats.late++;
     }
   }
   return {
-    stats, update,
+    stats, update, props,
     get idle() { return !waiting.length && !jobs.size && !built.length && stats.near===live.size; },
     simulate(mode: string) {
       stats.mode = mode;
@@ -190,7 +210,6 @@ export function streamCity(island: Island,renderer: THREE.WebGPURenderer,profile
       for (const e of live) release(e);
       resetWorker();
       target.dispose();
-      material.dispose();
     },
   };
 }

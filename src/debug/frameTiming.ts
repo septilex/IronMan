@@ -23,6 +23,8 @@ export class FrameTiming {
   private frame = 0;
   private previousStart = 0;
   private completed = 0;
+  private lastFenceMs=0;
+  readonly previous={ callbackMs:0, callbackGap:0, heapDelta:0, pending:0, lastFenceMs:0, longTask:0 };
   private readonly fence?: ()=>Promise<void>;
   constructor(fence?: ()=>Promise<void>) {
     this.fence=fence;
@@ -41,6 +43,15 @@ export class FrameTiming {
     const worst=this.intervals.worst;
     const delta=this.intervals.sample(time,!document.hidden);
     const heap=heapMiB();
+    if (this.fence) {
+      const p=this.previous;
+      p.callbackMs=this.cpu;
+      p.callbackGap=start-this.previousStart;
+      p.heapDelta=heap-this.heap;
+      p.pending=this.frame-this.completed;
+      p.lastFenceMs=this.lastFenceMs;
+      p.longTask=this.longTask;
+    }
     if (delta>worst) {
       const diagnostic=this.fence ? ' · callback gap '+(start-this.previousStart).toFixed(1)+
         ' ms · pending GPU callbacks '+(this.frame-this.completed) : '';
@@ -52,6 +63,12 @@ export class FrameTiming {
     callback(time);
     this.cpu=performance.now()-start;
     const sequence=++this.frame;
-    if (this.fence) void this.fence().then(()=>{this.completed=Math.max(this.completed,sequence);},()=>{});
+    if (this.fence) {
+      const submitted=performance.now();
+      void this.fence().then(()=>{
+        this.completed=Math.max(this.completed,sequence);
+        this.lastFenceMs=performance.now()-submitted;
+      },()=>{});
+    }
   }
 }

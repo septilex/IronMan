@@ -1,18 +1,54 @@
 /** Bump whenever flight feel changes, and say why in CHANGELOG.md. */
 export const PHYSICS_VERSION = 9;
 
+// Rebuild the map after changing plots. Replaces only the selected NYC footprint.
+export const towerPlot = {
+  objectId: 241784,
+  inventoryHash: 'db1b1369a876def36143ffff62b36da26f478634a7d5f637efa16a7c3bf124e0',
+};
+
+// Offline distances in metres. These take effect on npm run build:midtown.
+export const midtownBake = {
+  halfTiles:4, parkInset:0.02, maxWidth:50, setback:1.1, zebra:3.6, gap:0.57, bar:0.52,
+  paint:0.14, dash:3, period:9, parking:2.35, minLane:2.65, minCrossing:5,
+  curbClearance:0.55, coverRadius:0.38, coverPitch:44, curbWidth:0.24,
+};
+
 /**
  * Every feel constant lives here, grouped; the debug panel builds one folder per group.
  * Units: metres, seconds, degrees. A "response" is how fast a value closes on its target, per
  * second: 5 means about 63% of the gap is gone after 1/5 s. Higher is snappier.
  */
 export const tuning = {
+  midtown: {
+    roads:{enabled:true,quality:3}, sidewalks:{enabled:true,quality:3},
+    plazas:{enabled:true,quality:3}, parks:{enabled:true,quality:3},
+    crosswalks:{enabled:true,quality:3}, lanes:{enabled:true,quality:3}, covers:{enabled:true,quality:3},
+    water:{enabled:true,quality:3,speed:0.26,ripple:0.32},
+    reflection:{enabled:true,quality:3}, foam:{enabled:true,quality:3,width:3.6},
+    tower:{enabled:true,quality:3}, accents:{enabled:true,quality:3,power:2.1},
+    pad:{enabled:true,quality:3}, lights:{enabled:true,quality:3,power:3.6},
+    haze:{enabled:true,quality:3,near:140,far:2650},
+  },
+  // Whole-island look. Each feature has a switch and a 1-3 quality in the panel.
+  city: {
+    /** Procedural windows, bays and cornices. detailFade: floors per pixel where windows blend out. */
+    facades: { enabled: true, quality: 3, detailFade: 0.42, brightness: 1 },
+    /** Water tanks, AC units, vents, lift housings, antennas and roof gardens on near tiles. */
+    props: { enabled: true, quality: 3, radius: 560 },
+    /** Roof parapets on near tiles, metres above the collision roof. */
+    parapets: { enabled: true, quality: 3, height: 1.1 },
+    /** Handmade tops; the city boxes underneath stay as collision. */
+    landmarks: { enabled: true, quality: 3 },
+  },
   streaming: {
     radius: 768, leadSeconds: 2, maxLead: 640, retention: 256, replanDistance: 16,
-    readyDistance: 256, uploadsPerFrame: 2, uploadBytes: 400000, attachMs: 2,
+    readyDistance: 256, uploadsPerFrame: 1, uploadBytes: 400000, attachMs: 2,
   },
-  // Map coordinates in metres. Applied at world creation, independent of the survey origin.
-  tower: { x: 0, z: 0 },
+  // Map coordinates and roof height in metres. Applied at world creation, independent of the
+  // survey origin. The tallest building within 500 m is 425.5 m (BIN 1088817), so keep the
+  // roof well above it: test/island.test.ts fails below 10% clear.
+  tower: { x: 136, z: 542, height: 500 },
   controls: {
     /** Moving the mouse orbits the camera, like the arrow keys. It never steers. */
     mouseLook: true,
@@ -182,6 +218,62 @@ export const tuning = {
     haloScale: 6,
   },
 };
+
+export const surfaces = {
+  gridAngle:29, texels:512, repeat:12, grassRepeat:72, joints:2, heightStep:0.009,
+  plain:0x87858a, park:0x70814c, concrete:0x949495, plaza:0xa5a19b, road:0x48484a,
+  walk:0xaaa8a1, curb:0x77736e, median:0x929295, pond:0x436264, crossing:0xe9e5d9,
+  white:0xe2dfcf, yellow:0xe7ab3b, covers:0x332e2a,
+  river:0x325f70, sky:0xb5cadd, dusk:0xf2dfc5,
+  glass:0x234352, bronze:0xb18056, silver:0xb4c2c8, trim:0x152631,
+  teal:0x51e4fa, amber:0xffb955, padRadius:15, beaconCount:32, floors:72,
+  crown:[6,13,32,23], bladeOffset:18.1, setbacks:[0.95,2.8,4.9,7.1], flare:24,
+  glassSize:1024, glassHeight:300, deckSize:2048, deckThickness:1, lobby:5, lampPitch:4,
+  waveSmall:[56,16], waveLarge:[76,152], waterLevel:-0.45, foamLift:0.045,
+  waveTexels:128, swell:[0.61,1.33,2.4], skyPower:0.64, swellFade:135,
+  waterTint:0x316861, foamTint:0xd8efdf, pitch:0.08, glint:240,
+};
+
+/**
+ * Facade classes, baked per building from footprint year and PLUTO building class.
+ * Colours are sRGB. bay: window bay width (m); win: window width and height as a share of
+ * bay and floor; gloss: 0 matte masonry to 1 mirror glass; cornice: top band (m); floor:
+ * default floor height (m) when PLUTO has no floor count; escapes: fire escapes on some bays.
+ */
+export const facadeLook = {
+  classes: [
+    { name: 'brick walk-up', wall: [0x8b4a37, 0xa0583f], trim: 0x3b302b, bay: 2.7, win: [0.48, 0.56], gloss: 0.1, cornice: 1.3, floor: 3.1, escapes: 1 },
+    { name: 'brownstone', wall: [0x684838, 0x7d5a45], trim: 0x4a362c, bay: 2.9, win: [0.42, 0.58], gloss: 0.1, cornice: 1.0, floor: 3.4, escapes: 0 },
+    { name: 'stone', wall: [0xbcae93, 0xa59a86], trim: 0xd8ccb2, bay: 3.2, win: [0.44, 0.56], gloss: 0.15, cornice: 2.4, floor: 4.0, escapes: 0 },
+    { name: 'prewar brick', wall: [0xa67f62, 0xb99474], trim: 0xcdbfa2, bay: 3.0, win: [0.48, 0.56], gloss: 0.12, cornice: 1.6, floor: 3.3, escapes: 0 },
+    { name: 'postwar', wall: [0xc9c2b2, 0xb5aa98], trim: 0x8f8f8a, bay: 3.4, win: [0.58, 0.5], gloss: 0.2, cornice: 0.5, floor: 2.9, escapes: 0 },
+    { name: 'midcentury', wall: [0x575e66, 0x7a7d80], trim: 0x2b3036, bay: 1.6, win: [0.96, 0.56], gloss: 0.6, cornice: 0.4, floor: 3.8, escapes: 0 },
+    { name: 'glass', wall: [0x2c4858, 0x46606c], trim: 0x1d2a33, bay: 1.5, win: [0.94, 0.86], gloss: 0.9, cornice: 0.3, floor: 4.0, escapes: 0 },
+    { name: 'concrete', wall: [0x9b978f, 0xaaa59b], trim: 0x77746c, bay: 3.6, win: [0.6, 0.45], gloss: 0.15, cornice: 0.6, floor: 3.5, escapes: 0 },
+    { name: 'industrial', wall: [0xb5a993, 0x8f6d55], trim: 0x56534e, bay: 4.2, win: [0.68, 0.66], gloss: 0.2, cornice: 1.1, floor: 4.6, escapes: 1 },
+    { name: 'civic', wall: [0x9d9384, 0xb5aa93], trim: 0xcbc1a9, bay: 5.0, win: [0.34, 0.72], gloss: 0.15, cornice: 2.0, floor: 5.5, escapes: 0 },
+  ],
+  roofs: [0x39393b, 0x86837d, 0xb4b6b8, 0x5b4c42],
+  /** Ground floor shop band height (m) and the share of windows lit at night. */
+  storefront: 4.6, lit: 0.34,
+  /** Unknown construction years fall back by height: low (m) older, tall newer. */
+  unknownYear: { low: 1925, tall: 1995, tallFrom: 120 },
+  /** Floor heights from PLUTO are clamped to this range (m). */
+  floorRange: [2.7, 6.5],
+} as const;
+
+/** Rooftop clutter rules per building, applied on near tiles. Sizes in metres. */
+export const propLook = {
+  tank: { chance: 0.62, second: 0.2, minHeight: 18, maxHeight: 140, radius: [2.1, 3.2], height: [4.2, 6.2], legs: 3.2 },
+  ac: { perArea: 0.012, max: 7, size: [1.4, 1.1, 1.3] },
+  vent: { perArea: 0.01, max: 6, radius: 0.35, height: 1.6 },
+  bulkhead: { minHeight: 22, size: [5.5, 4, 3.4] },
+  antenna: { chance: 0.35, minHeight: 90, height: [8, 22] },
+  garden: { chance: 0.22, minArea: 260 },
+  /** Roofs smaller than this (m²) get nothing. */
+  minArea: 45,
+  capacity: { tank: 6000, ac: 20000, vent: 16000, bulkhead: 6000, antenna: 2000, garden: 2000 },
+} as const;
 
 export type Tuning = typeof tuning;
 export type BandValues = Tuning['speed'];

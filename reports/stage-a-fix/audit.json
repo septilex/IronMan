@@ -1,0 +1,56 @@
+{
+  "sideMetres": 2048,
+  "avenues": {
+    "segments": 246,
+    "metres": 17951.22,
+    "medianDegrees": 29
+  },
+  "crossStreets": {
+    "segments": 359,
+    "metres": 40999.7,
+    "medianDegrees": 119.01
+  },
+  "parkDrives": [
+    "EAST DR",
+    "CENTER DR",
+    "TERRACE DR",
+    "WEST DR"
+  ],
+  "oldCentreToCentralParkMetres": 54.11,
+  "grass": {
+    "triangles": 1378,
+    "centroidsOutsidePark": 0,
+    "verticesOutside": 0,
+    "crossings": 0,
+    "parks": [
+      "Damrosch Park",
+      "Central Park"
+    ],
+    "underlyingSquareMetres": 802183.38
+  },
+  "tower": {
+    "x": 136,
+    "z": 542,
+    "nearestCentreLinesMetres": [
+      [
+        "PARK AVE",
+        37.18
+      ],
+      [
+        "E  54 ST",
+        37.63
+      ],
+      [
+        "E  53 ST",
+        41.55
+      ]
+    ],
+    "neighbouringIdsWithin120m": 23,
+    "restored": [
+      252644
+    ],
+    "removed": [
+      241784
+    ]
+  }
+}

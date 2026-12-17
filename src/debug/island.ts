@@ -79,7 +79,7 @@ export function islandReadout(island: Island, world: CollisionWorld, stream: Str
     last = performance.now();
     const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
     stats.textContent = [
-      'MANHATTAN   /   1c    STREAMING',
+      'MANHATTAN   /   Stage A',
       'Near / failed  ' + stream.stats.near + ' / ' + stream.stats.failures,
       'Loaded tiles   ' + manifest.tiles.length + ' / ' + manifest.tiles.length,
       'Buildings      ' + buildings.toLocaleString('en-US') + ' + tower',

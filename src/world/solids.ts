@@ -1,8 +1,10 @@
+import { towerPlot } from '../flight/tuning';
 import { Quaternion, Vector3 } from 'three/webgpu';
-import { spawnTower, type BoxSpec } from './testWorld';
+import { islandTower, type BoxSpec } from './testWorld';
 
 type Asset = { file: string; sha256: string; bytes: number };
 export interface Manifest {
+  origin: [number,number];
   version: number;
   stride: number;
   tileSize: number;
@@ -15,8 +17,7 @@ export interface Manifest {
 }
 export type Progress = (stage: string, done: number, total: number) => Promise<void>;
 export interface Solid extends BoxSpec { id: number; rotation: Quaternion }
-export const towerSolid: Solid = { ...spawnTower, id: 0, rotation: new Quaternion() };
-const inventoryHash = '934d155931072480bda927ebe8d41a2dd7f1286b8887cc379bc1ae686d2b2b6b';
+export const towerSolid: Solid = { ...islandTower, id: 0, rotation: new Quaternion() };
 const up = new Vector3(0,1,0);
 
 async function digest(bytes: ArrayBuffer) {
@@ -59,8 +60,8 @@ export async function decodeSolids(manifest: Manifest, archive: ArrayBuffer, pro
     if (keys.size % 128 === 0) await progress('Checking tiles',keys.size,tiles.length);
   }
   const accepted = new TextEncoder().encode([...ids].sort((a,b) => a-b).join(','));
-  if (offset !== archive.byteLength || ids.size !== counts.buildings || await digest(accepted.buffer) !== inventoryHash)
-    throw Error('Missing Phase 1a building ID');
+  if (offset !== archive.byteLength || ids.size !== counts.buildings || await digest(accepted.buffer) !== towerPlot.inventoryHash)
+    throw Error('Missing or unexpected island building ID');
 
   // Re-read the same packed records for each consumer. No long-lived object per box.
   function* boxes(): Generator<Solid> {

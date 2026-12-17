@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { Group, Mesh, Vector3, type WebGPURenderer } from 'three/webgpu';
+import { Group, Mesh, MeshBasicMaterial, Vector3, type WebGPURenderer } from 'three/webgpu';
 import { manifest, bytes } from '../tools/map/fixture.mjs';
 import { tuning } from '../src/flight/tuning';
 import { Handoff, priority } from '../src/world/handoff';
@@ -73,7 +73,8 @@ function setup(count=1) {
   const tiles=manifest.tiles.slice(1,1+count).map((t,i)=>({...t,i,j:0}));
   const far=tiles.map(()=>new Mesh());
   const group=new Group();
-  const island={group,manifest,archive:bytes.buffer,far:new Map(tiles.map((t,i)=>[t,far[i]!]))};
+  const island={group,manifest,archive:bytes.buffer,far:new Map(tiles.map((t,i)=>[t,far[i]!])),
+    decor:new Group(),materials:{near:new MeshBasicMaterial()},styles:{slice:()=>new Uint8Array(4)}};
   const fences:Array<()=>void>=[];
   const queue={onSubmittedWorkDone:()=>new Promise<void>(resolve=>fences.push(resolve))};
   const renderer={backend:{device:{queue}},render:vi.fn(),getRenderTarget:()=>null,setRenderTarget:vi.fn()};

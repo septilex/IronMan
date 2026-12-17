@@ -3,3 +3,7 @@ dist/
 *.log
 .DS_Store
 /data/raw/
+/reference/
+/Manhattan_references_renamed.zip
+/reports/stage-a/comparisons/
+/reports/stage-a-fix/comparisons/

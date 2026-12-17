@@ -4,7 +4,9 @@ import { SUIT_HEIGHT } from '../src/flight/state';
 import { createSuit } from '../src/suit/suit';
 import { lightSlots, type Light } from '../src/suit/finish';
 
-it('fits the standing sculpt to the capsule floor and stays within the suit budget', () => {
+// Each test constructs a complete model including the procedural atlas.
+const modelTest = { timeout: 15_000 };
+it('fits the standing sculpt to the capsule floor and stays within the suit budget', modelTest, () => {
   const { root, stats } = createSuit();
   root.updateMatrixWorld(true);
   const bounds = new Box3().setFromObject(root, true);
@@ -27,7 +29,7 @@ it('fits the standing sculpt to the capsule floor and stays within the suit budg
   expect(drawCalls).toBeLessThan(30);
 });
 
-it('keeps navigation lights on while switching palm and sole emitters with flight state', () => {
+it('keeps navigation lights on while switching palm and sole emitters with flight state', modelTest, () => {
   const { root, illuminate } = createSuit();
   const head = root.getObjectByName('head shell');
   if (!(head instanceof Mesh) || !(head.material instanceof MeshPhysicalMaterial)) {

@@ -3,16 +3,64 @@ import { unpack, type Inventory, type Progress, type Solid } from './solids';
 
 type Point = [number, number];
 import { packTile, type Packed, type Tile } from './packed';
+import { createBuildingMaterials, facadeUniforms } from './buildingMaterial';
+import { loadStyles } from './styles';
+import { makeLandmarks } from './landmarkModels';
+import { tuning } from '../flight/tuning';
 import { spawnTower } from './testWorld';
+import { concreteBase, loadSurfaces } from './midtown';
+import { makeRiver } from './river';
+import { makeTower } from './tower';
 
-export function tileMesh(tile: Tile,size: number,packed: Packed,material: THREE.Material) {
+export function geometryOf(packed: Packed) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.BufferAttribute(packed.positions,3));
-  if (packed.greys) geometry.setAttribute('color',new THREE.BufferAttribute(packed.greys,4,true));
+  geometry.setAttribute('local',new THREE.BufferAttribute(packed.local,2,true));
+  geometry.setAttribute('extent',new THREE.BufferAttribute(packed.extent,4,true));
+  geometry.setAttribute('style',new THREE.BufferAttribute(packed.style,4,true));
   geometry.setIndex(new THREE.BufferAttribute(packed.indices,1));
   geometry.computeBoundingSphere();
-  const mesh = new THREE.Mesh(geometry,material);
+  return geometry;
+}
+
+export function tileMesh(tile: Tile,size: number,packed: Packed,material: THREE.Material) {
+  const mesh = new THREE.Mesh(geometryOf(packed),material);
   mesh.position.set(tile.i*size,0,tile.j*size);
+  mesh.updateMatrix();
+  mesh.matrixAutoUpdate=false;
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
+}
+
+// Far tiles merge into chunks of CHUNK × CHUNK tiles to save draw calls. Each vertex
+// carries its tile cell so a near tile can hide its far copy in the vertex stage.
+const CHUNK = 2;
+function chunkMesh(tiles: Tile[],parts: Packed[],size: number,material: THREE.Material) {
+  const i0 = Math.floor(tiles[0]!.i/CHUNK)*CHUNK, j0 = Math.floor(tiles[0]!.j/CHUNK)*CHUNK;
+  let vertices = 0, indices = 0;
+  for (const p of parts) { vertices += p.positions.length/3; indices += p.indices.length; }
+  const positions = new Float32Array(vertices*3), local = new Int16Array(vertices*2);
+  const extent = new Uint16Array(vertices*4), style = new Uint8Array(vertices*4);
+  const index = vertices>65535 ? new Uint32Array(indices) : new Uint16Array(indices);
+  let v = 0, n = 0;
+  tiles.forEach((tile,k) => {
+    const p = parts[k]!, count = p.positions.length/3;
+    const dx = (tile.i-i0)*size, dz = (tile.j-j0)*size;
+    for (let q=0;q<count;q++) {
+      positions[(v+q)*3] = p.positions[q*3]!+dx;
+      positions[(v+q)*3+1] = p.positions[q*3+1]!;
+      positions[(v+q)*3+2] = p.positions[q*3+2]!+dz;
+    }
+    local.set(p.local,v*2); extent.set(p.extent,v*4); style.set(p.style,v*4);
+    for (let q=0;q<p.indices.length;q++) index[n+q] = p.indices[q]!+v;
+    v += count; n += p.indices.length;
+  });
+  const geometry = geometryOf({ positions, local, extent, style, indices: index as Uint16Array });
+  const mesh = new THREE.Mesh(geometry,material);
+  mesh.position.set(i0*size,0,j0*size);
+  mesh.updateMatrix();
+  mesh.matrixAutoUpdate = false;
+  mesh.receiveShadow = true;
   return mesh;
 }
 
@@ -63,12 +111,15 @@ export async function loadIsland(inventory: Inventory, renderer: THREE.WebGPURen
   const [outline,...holes] = rings.map(r => r.map(([x,z]) => new THREE.Vector2(x,-z)));
   const shape = new THREE.Shape(outline);
   shape.holes = holes.map(r => new THREE.Path(r));
-  const ground = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshStandardMaterial({ color: 0x84888a }));
+  const ground = concreteBase(shape);
   ground.quaternion.setFromAxisAngle(new THREE.Vector3(1,0,0),-Math.PI/2);
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(100000,100000), new THREE.MeshBasicMaterial({ color: 0x43687e }));
   sea.quaternion.copy(ground.quaternion);
   sea.position.y = -3;
-  group.add(ground,sea);
+  const base=new THREE.Group();
+  base.renderOrder=-100;
+  base.add(ground,sea);
+  group.add(base);
   const lines: number[] = [];
   const size = manifest.tileSize;
   for (const tile of manifest.tiles) {
@@ -84,10 +135,13 @@ export async function loadIsland(inventory: Inventory, renderer: THREE.WebGPURen
   group.add(grid);
 
   const material = new THREE.MeshStandardMaterial({ color: 0xb6b6b6, roughness: 1, flatShading: true });
+  const buildings = createBuildingMaterials();
+  const styles = await loadStyles(manifest);
   const target = new THREE.RenderTarget(1,1);
   const staging = new THREE.Scene();
   const lens = new THREE.OrthographicCamera(-1,1,1,-1,0.1,1);
-  const far = new Map<Tile,THREE.Mesh>();
+  const far = new Map<Tile,{visible:boolean}>();
+  let updateStage:(survey?:boolean)=>void;
   const data = new DataView(inventory.archive);
   let done = 0;
   async function flush() {
@@ -102,15 +156,21 @@ export async function loadIsland(inventory: Inventory, renderer: THREE.WebGPURen
     await progress('Uploading city blocks',done,inventory.boxCount);
   }
   try {
-    let submitted = 0;
+    const chunks = new Map<string,Tile[]>();
     for (const tile of manifest.tiles) {
-      const mesh = tileMesh(tile,size,packTile(data,tile,size,false),material);
+      const key = Math.floor(tile.i/CHUNK)+','+Math.floor(tile.j/CHUNK);
+      const list = chunks.get(key) ?? [];
+      list.push(tile); chunks.set(key,list);
+      far.set(tile,buildings.tileSwitch(tile.i,tile.j));
+    }
+    let submitted = 0;
+    for (const tiles of chunks.values()) {
+      const parts = tiles.map(tile => packTile(data,tile,size,false,styles.slice(tile)));
+      const mesh = chunkMesh(tiles,parts,size,buildings.far);
       mesh.frustumCulled = false;
       staging.add(mesh);
-      far.set(tile,mesh);
-      done += tile.count;
-      submitted += tile.count;
-      if (submitted >= 3000 || staging.children.length >= 24) {
+      for (const tile of tiles) { done += tile.count; submitted += tile.count; }
+      if (submitted >= 6000) {
         await flush();
         submitted = 0;
       }
@@ -120,6 +180,25 @@ export async function loadIsland(inventory: Inventory, renderer: THREE.WebGPURen
     const tower = new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),material);
     tower.position.set(x,height/2,z);
     group.add(tower);
+    const updateGround=await loadSurfaces(group,ground.material,manifest,far,progress);
+    await progress('Fitting the landing deck',0,1);
+    const updateTower=makeTower(group,tower);
+    await progress('Landmark tops',0,1);
+    const landmarks=makeLandmarks(group,styles.landmarks,buildings.near);
+    await progress('Preparing the river',0,1);
+    const updateRiver=makeRiver(group,sea,rings);
+    updateStage=(survey=false)=>{
+      updateTower();
+      landmarks.update();
+      const f=tuning.city.facades;
+      buildings.near.visible=true;
+      facadeUniforms.enabled.value=f.enabled?1:0;
+      facadeUniforms.fade.value=f.detailFade*(0.6+0.2*f.quality);
+      facadeUniforms.brightness.value=f.brightness;
+      updateGround(survey);
+      updateRiver();
+    };
+    updateStage();
     done++;
     if (done !== inventory.boxCount) throw Error('Incomplete city geometry');
   } catch (error) {
@@ -130,6 +209,7 @@ export async function loadIsland(inventory: Inventory, renderer: THREE.WebGPURen
       }
     }
     material.dispose();
+    buildings.dispose();
     grid.material.dispose();
     ground.material.dispose();
     sea.material.dispose();
@@ -137,7 +217,7 @@ export async function loadIsland(inventory: Inventory, renderer: THREE.WebGPURen
   } finally {
     target.dispose();
   }
-  const buildings = manifest.counts.buildings;
+  const buildingCount = manifest.counts.buildings;
   const sun = new THREE.DirectionalLight(0xfff9ef, 2.6);
   sun.position.set(-0.8,1,0.35);
   group.add(sun,new THREE.HemisphereLight(0xe5f1ff,0x787c80,1.4));
@@ -149,6 +229,8 @@ export async function loadIsland(inventory: Inventory, renderer: THREE.WebGPURen
       bytes += geometry.index?.array.byteLength ?? 0;
     }
   });
-  return { group, grid, manifest, buildings, bytes, far, archive: inventory.archive };
+  const decor = new THREE.Group();
+  group.add(decor);
+  return { group, decor, grid, manifest, buildings: buildingCount, materials: buildings, styles, bytes, far, archive: inventory.archive, updateStage };
 }
 export type Island = Awaited<ReturnType<typeof loadIsland>>;

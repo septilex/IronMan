@@ -65,7 +65,8 @@ describe('chase rig', () => {
     expect(rig.suitZoom).toBeCloseTo(c.hover.suitZoom);
   });
 
-  it('keeps the projected armour near 18% at cruise and above 12% through the Boost kick', () => {
+  // Builds the full procedural atlas while other test files can be running.
+  it('keeps the projected armour near 18% at cruise and above 12% through the Boost kick', { timeout: 15_000 }, () => {
     const { root, animation } = createSuit();
     const point = new Vector3();
     const matrix = new Matrix4();

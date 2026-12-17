@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Midtown · Stage A review</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:4vw;max-width:1580px;background:#10181f;color:#e8e6df;font:16px/1.5 system-ui}
+h1{font-size:clamp(2.5rem,5vw,5rem);margin:0;letter-spacing:-.05em}h2{font-weight:550;margin:0 0 8px}
+small,figcaption{font:14px monospace;text-transform:uppercase;letter-spacing:.08em;color:#9cdbd5}
+nav,header{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header{justify-content:space-between}
+button,a{color:#9cdbd5}button{font:inherit;border:1px solid #517e80;padding:6px 15px;border-radius:4px;background:transparent;cursor:pointer}
+button[aria-pressed=true]{background:#9cdbd5;color:#10181f}
+section{border-top:1px solid #415260;padding:30px 0}p{margin:8px 0 24px;max-width:80ch}
+.pair{display:grid;grid-template-columns:2fr 1fr;gap:18px;align-items:start}figure{margin:0}img{display:block;width:100%;max-height:70vh;object-fit:contain;object-position:top left}figcaption{margin-bottom:10px}
+figure+figure figcaption{color:#edb571}#map .pair img{max-height:none}
+@media(max-width:690px){.pair{grid-template-columns:1fr}.pair img{max-height:none}figure+figure img{width:80%}}
+</style>
+<small>Manhattan &nbsp; / &nbsp; 7B &nbsp; / &nbsp; Stage A</small>
+<h1>Park Avenue</h1>
+<header><nav><button aria-pressed="true" data-id="WebGPU">WebGPU</button><button aria-pressed="false" data-id="WebGL">WebGL 2</button></nav>
+<nav><a href="shots/WebGPU-before.png">Original map</a> · <a href="comparisons/map.jpg">Labelled map</a> · <a href="audit.json">Survey measurements</a> · <a href="checks.txt">Tests</a></nav></header>
+<p>The tower now stands between East 53rd and East 54th Streets, 37 m from the nearest Park Avenue centreline. Select a capture to inspect it at full resolution. The local photographs illustrate materials and scale from different viewpoints.</p>
+<section id="map">
+<h2>Midtown from above</h2><p>North is up. Each pixel in the full map spans one metre. The aerial reference looks south over the park.</p>
+<div class="pair">
+<figure><figcaption>Stage A · <span>WebGPU</span></figcaption><a href="shots/WebGPU-map.png"><img data-shot="map" src="shots/WebGPU-map.png" alt="Midtown from above"></a></figure>
+<figure><figcaption>Reference · aerial_04</figcaption><a href="../../reference/city/aerial_04_central-park-and-midtown-hazy-afternoon.jpg"><img src="../../reference/city/aerial_04_central-park-and-midtown-hazy-afternoon.jpg" alt="aerial_04_central park and midtown hazy afternoon"></a></figure>
+</div></section>
+<section id="roof">
+<h2>Launch deck   /   300 m</h2><p>The photograph gives rooftop scale. The pad and its perimeter lights are original.</p>
+<div class="pair">
+<figure><figcaption>Stage A · <span>WebGPU</span></figcaption><a href="shots/WebGPU-roof.png"><img data-shot="roof" src="shots/WebGPU-roof.png" alt="Launch deck   /   300 m"></a></figure>
+<figure><figcaption>Reference · rooftop_01</figcaption><a href="../../reference/city/rooftop_01_pool-terrace-golden-hour-glass-tower.jpg"><img src="../../reference/city/rooftop_01_pool-terrace-golden-hour-glass-tower.jpg" alt="rooftop_01_pool terrace golden hour glass tower"></a></figure>
+</div></section>
+<section id="midtown">
+<h2>Park Avenue   /   200 m</h2><p>Compare the side streets, road widths and surrounding rooftops. The surrounding grey boxes are Stage A geometry.</p>
+<div class="pair">
+<figure><figcaption>Stage A · <span>WebGPU</span></figcaption><a href="shots/WebGPU-midtown.png"><img data-shot="midtown" src="shots/WebGPU-midtown.png" alt="Park Avenue   /   200 m"></a></figure>
+<figure><figcaption>Reference · aerial_03</figcaption><a href="../../reference/city/aerial_03_street-and-brick-rooftops-ac-units.jpg"><img src="../../reference/city/aerial_03_street-and-brick-rooftops-ac-units.jpg" alt="aerial_03_street and brick rooftops ac units"></a></figure>
+</div></section>
+<section id="street">
+<h2>Park Avenue at East 54th   /   3.4 m</h2><p>The camera looks southwest along Park Avenue past the tower. Crosswalk paint is derived from the intersections.</p>
+<div class="pair">
+<figure><figcaption>Stage A · <span>WebGPU</span></figcaption><a href="shots/WebGPU-street.png"><img data-shot="street" src="shots/WebGPU-street.png" alt="Park Avenue at East 54th   /   3.4 m"></a></figure>
+<figure><figcaption>Reference · street_01</figcaption><a href="../../reference/city/street_01_midtown-avenue-cabs-crosswalk.jpg"><img src="../../reference/city/street_01_midtown-avenue-cabs-crosswalk.jpg" alt="street_01_midtown avenue cabs crosswalk"></a></figure>
+</div></section>
+<section id="tower">
+<h2>The tower   /   East Midtown</h2><p>Four recessed glass tiers support a flared roof with four unequal crown fins. The photo shows glass in context.</p>
+<div class="pair">
+<figure><figcaption>Stage A · <span>WebGPU</span></figcaption><a href="shots/WebGPU-tower.png"><img data-shot="tower" src="shots/WebGPU-tower.png" alt="The tower   /   East Midtown"></a></figure>
+<figure><figcaption>Reference · facade-stone_01</figcaption><a href="../../reference/city/facade-stone_01_ornate-masonry-corner-with-glass-tower.jpg"><img src="../../reference/city/facade-stone_01_ornate-masonry-corner-with-glass-tower.jpg" alt="facade stone_01_ornate masonry corner with glass tower"></a></figure>
+</div></section>
+<script>
+for(const button of document.querySelectorAll('button')) button.onclick=()=>{
+  for(const b of document.querySelectorAll('button')) b.setAttribute('aria-pressed',String(b===button));
+  for(const img of document.querySelectorAll('[data-shot]')){
+    img.parentElement.href=img.src='shots/'+button.dataset.id+'-'+img.dataset.shot+'.png';
+    img.closest('figure').querySelector('span').textContent=button.textContent;
+  }
+};
+</script>
+</html>

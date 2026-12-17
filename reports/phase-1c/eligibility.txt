@@ -1,0 +1,130 @@
+﻿{
+  "tick": 7,
+  "gap": 69.5,
+  "beforeMin": 2,
+  "beforeMax": 3,
+  "position": [
+    1.2296647194128174,
+    338.1769019448307,
+    -2.8106622158007255
+  ],
+  "changesThroughGap": [
+    {
+      "tick": 3,
+      "op": "enter",
+      "tile": [
+        1,
+        -4
+      ],
+      "boxes": 7
+    },
+    {
+      "tick": 4,
+      "op": "enter",
+      "tile": [
+        -2,
+        -4
+      ],
+      "boxes": 142
+    },
+    {
+      "tick": 5,
+      "op": "enter",
+      "tile": [
+        3,
+        -2
+      ],
+      "boxes": 160
+    }
+  ],
+  "lastChangeBefore": {
+    "tick": 3,
+    "op": "enter",
+    "tile": [
+      1,
+      -4
+    ],
+    "boxes": 7
+  }
+}
+{
+  "tick": 2689,
+  "gap": 34.7,
+  "beforeMin": 2686,
+  "beforeMax": 2687,
+  "position": [
+    -2355.290212498033,
+    515.9745173391876,
+    2578.9002743727174
+  ],
+  "changesThroughGap": [
+    {
+      "tick": 2674,
+      "op": "exit",
+      "tile": [
+        -12,
+        14
+      ]
+    },
+    {
+      "tick": 2678,
+      "op": "enter",
+      "tile": [
+        -9,
+        4
+      ],
+      "boxes": 30
+    },
+    {
+      "tick": 2679,
+      "op": "enter",
+      "tile": [
+        -8,
+        4
+      ],
+      "boxes": 137
+    },
+    {
+      "tick": 2681,
+      "op": "enter",
+      "tile": [
+        -6,
+        5
+      ],
+      "boxes": 64
+    },
+    {
+      "tick": 2682,
+      "op": "enter",
+      "tile": [
+        -10,
+        4
+      ],
+      "boxes": 55
+    },
+    {
+      "tick": 2683,
+      "op": "exit",
+      "tile": [
+        -8,
+        14
+      ]
+    },
+    {
+      "tick": 2689,
+      "op": "exit",
+      "tile": [
+        -11,
+        14
+      ]
+    }
+  ],
+  "lastChangeBefore": {
+    "tick": 2683,
+    "op": "exit",
+    "tile": [
+      -8,
+      14
+    ]
+  }
+}

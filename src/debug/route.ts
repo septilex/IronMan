@@ -5,6 +5,7 @@ import type { SuitState } from '../flight/state';
 import { tuning } from '../flight/tuning';
 import type { Stream } from '../world/stream';
 import { spawnTower } from '../world/testWorld';
+import type { FrameTiming } from './frameTiming';
 
 export const heapMiB = () => ((performance as Performance & { memory?: {usedJSHeapSize:number} })
   .memory?.usedJSHeapSize ?? 0)/2**20;
@@ -53,18 +54,24 @@ export class Route {
   private stop=false;
   private hidden=false;
   private run: number;
+  private readonly single = new URLSearchParams(location.search).has('single');
   private worst=0;
   private at=0;
   private slow=0;
   private peakNear=0;
   private peakQueries=0;
   private previousSecond=-1;
+  private lastReplies=0;
+  private readonly preceding={distance:0,streamMs:0,drawMs:0,queryMs:0,attachMs:0,uploads:0,bytes:0,replies:0};
+  private worstTrace?: object;
+  private readonly spikes:object[]=[];
+  private readonly overBudget={withUpload:0,callbackOver33:0,drawOver33:0,queryOver33:0,heapDrop:0,pendingGPU:0};
 
   constructor(run: number) {
     this.run=run;
     this.label.style.cssText='position:fixed;top:6px;left:26%;padding:8px 12px;color:white;background:#102130;white-space:pre-wrap;max-width:68vw';
     document.body.append(this.label);
-    if (run===1) sessionStorage.removeItem(reportKey);
+    if (this.single || run===1) sessionStorage.removeItem(reportKey);
     document.addEventListener('visibilitychange',()=>{ if (document.hidden) this.hidden=true; });
   }
 
@@ -83,10 +90,41 @@ export class Route {
     return { ...state,position };
   }
 
-  frame(seconds: number,renderer: WebGPURenderer,stream: Stream,startup: string,query: number) {
-    if (this.stop || !seconds) return;
+  frame(seconds: number,renderer: WebGPURenderer,stream: Stream,startup: string,query: number,
+        timing: FrameTiming,streamMs:number,drawMs:number) {
+    if (this.stop) return;
     const {render,memory}=renderer.info;
     const {stats}=stream;
+    const ms=seconds*1000;
+    // A missed refresh follows the PREVIOUS callback. Do not charge the
+    // catch-up ticks after the gap for causing it.
+    if (ms>this.worst || ms>33) {
+      const sample={frame:this.frames.length+1,ms:round(ms),...timing.previous,...this.preceding};
+      if (ms>this.worst) this.worstTrace=sample;
+      if (ms>33) {
+        // Keep the event payload below the browser's beacon quota even on
+        // slow hardware. Count every interval, retaining the worst separately.
+        if (this.spikes.length<48) this.spikes.push(sample);
+        const totals=this.overBudget;
+        if (sample.uploads) totals.withUpload++;
+        if (sample.callbackMs>33) totals.callbackOver33++;
+        if (sample.drawMs>33) totals.drawOver33++;
+        if (sample.queryMs>33) totals.queryOver33++;
+        if (sample.heapDelta < -1) totals.heapDrop++;
+        if (sample.pending) totals.pendingGPU++;
+      }
+    }
+    const p=this.preceding;
+    p.distance=this.metres;
+    p.streamMs=streamMs;
+    p.drawMs=drawMs;
+    p.queryMs=query;
+    p.attachMs=stats.attachMs;
+    p.uploads=stats.attached;
+    p.bytes=stats.uploaded;
+    p.replies=stats.replies-this.lastReplies;
+    this.lastReplies=stats.replies;
+    if (!seconds) return;
     this.frames.push(seconds*1000);
     this.elapsed+=seconds;
     if (seconds*1000>this.worst) { this.worst=seconds*1000; this.at=this.metres; }
@@ -101,7 +139,7 @@ export class Route {
     this.peakNear=Math.max(this.peakNear,stats.bytes/2**20);
     if (Math.floor(this.elapsed)!==this.previousSecond) {
       this.previousSecond=Math.floor(this.elapsed);
-      this.label.textContent='Manhattan · pass '+this.run+' / 3    '+Math.floor(this.metres)+' / '+Math.ceil(this.length)+
+      this.label.textContent=(this.single?"keep this window in front, don't touch the PC\n":"Manhattan · pass "+this.run+" / 3    ")+Math.floor(this.metres)+' / '+Math.ceil(this.length)+
         ' m    '+this.slow+' frames > 33 ms    peak '+round(this.worst)+' ms';
     }
     if (this.metres<this.length) return;
@@ -115,12 +153,14 @@ export class Route {
       holes:stats.holes,failures:stats.failures,peakCalls:this.calls,peakTris:this.triangles,
       peakHeap:round(this.heap),gpu:round(this.gpu),heapPlusGPU:round(this.tracked),nearMiB:round(this.peakNear),
       attachMs:round(stats.maxAttachMs),uploaded:stats.maxUploaded,queryMax:round(this.peakQueries),
+      worstTrace:this.worstTrace,spikes:this.spikes,overBudget:this.overBudget,
     };
     const all=JSON.parse(sessionStorage.getItem(reportKey) ?? '[]');
     all.push(result);
     sessionStorage.setItem(reportKey,JSON.stringify(all));
+    window.dispatchEvent(new CustomEvent('route-result',{detail:result}));
     this.label.textContent=JSON.stringify(all);
-    if (this.run<3 && !this.hidden) {
+    if (!this.single && this.run<3 && !this.hidden) {
       const url=new URL(location.href);
       url.searchParams.set('route',String(this.run+1));
       location.replace(url);

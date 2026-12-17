@@ -9,11 +9,12 @@ function addControls(gui: GUI, values: object): void {
   for (const [key, value] of Object.entries(values)) {
     if (key === 'forcePose') gui.add(suitTuning.animation, 'forcePose',
       ['Auto', ...poseNames, 'moving backward', 'moving right', 'moving left']);
+    else if(key==='quality') gui.add(values as Record<string,number>,key,1,3,1);
     else if (isLimit) gui.add(values as Record<string, number>, key, 0, 180);
     else if (values === animation.poles && key === 'influence') gui.add(animation.poles, key, 0, 1);
     else if (typeof value === 'object' && value !== null) {
       const child = gui.addFolder(key);
-      if (Object.values(suitTuning.poses).some(pose => pose === values) ||
+      if (key==='midtown'||'quality' in value||Object.values(suitTuning.poses).some(pose => pose === values) ||
           key === 'camera' || key === 'poses' || key === 'limits' || key === 'poles' ||
           values === suitTuning.animation.poses) child.close();
       if (values === animation.poses && key === 'Hover') child.title('Moving hover');
@@ -64,7 +65,8 @@ export class Readout {
 
   constructor(private readonly element: HTMLElement) {}
 
-  update(values: ReadoutValues, frameSeconds: number): void {
+  private next=0;
+  due(frameSeconds:number): boolean {
     this.frames++;
     this.elapsed += frameSeconds;
     if (this.elapsed >= FPS_WINDOW_SECONDS) {
@@ -72,6 +74,13 @@ export class Readout {
       this.frames = 0;
       this.elapsed = 0;
     }
+    const now=performance.now();
+    if (now<this.next) return false;
+    this.next=now+100;
+    return true;
+  }
+
+  update(values: ReadoutValues): void {
     this.element.textContent = [
       `state    ${values.state}`,
       `speed    ${values.speed.toFixed(1)} m/s`,

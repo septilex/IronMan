@@ -12,7 +12,7 @@ import { altitudeOf, createSuitState, type SuitState } from './flight/state';
 import { createSuit } from './suit/suit';
 import { suitTuning } from './suit/suitTuning';
 import { createReflections, createSuitRenderer } from './suit/render';
-import { PHYSICS_VERSION, tuning } from './flight/tuning';
+import { PHYSICS_VERSION, surfaces, tuning } from './flight/tuning';
 import { createTestWorld, islandPreview, spawnTower as TOWER } from './world/testWorld';
 import { loadIsland } from './world/island';
 import { islandReadout, survey } from './debug/island';
@@ -26,6 +26,7 @@ import { releaseBuffer, releaseGeometry } from './core/release';
 import { Route } from './debug/route';
 import { FrameTiming } from './debug/frameTiming';
 import { Menu } from './debug/menu';
+import { sliceViews } from './debug/sliceViews';
 
 const SKY_COLOR = '#a9c4dc';
 
@@ -43,7 +44,7 @@ async function start(readoutElement: HTMLElement): Promise<void> {
   const route = islandPreview && [1,2,3].includes(pass) ? new Route(pass) : null;
   const run = islandPreview && !route && params.has('collisionRun') ? new CollisionRun() : null;
   const view = params.get('survey');
-  const surveyOnly = islandPreview && view && ['above','north','south','tower'].includes(view);
+  const surveyOnly = islandPreview && view && ['above','north','south','tower','slice'].includes(view);
   const textures = surveyOnly ? null : preloadTextures();
   // Add ?webgl to the URL to test the WebGL 2 fallback on a WebGPU machine.
   const forceWebGL = new URLSearchParams(location.search).has('webgl');
@@ -55,7 +56,7 @@ async function start(readoutElement: HTMLElement): Promise<void> {
   document.body.append(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(SKY_COLOR);
+  scene.background = new THREE.Color(islandPreview ? surfaces.sky : SKY_COLOR);
   await progress('Reading map');
   const prepared = islandPreview ? await prepareResident(
     () => readSolids(progress),
@@ -70,9 +71,12 @@ async function start(readoutElement: HTMLElement): Promise<void> {
     scene.fog = new THREE.Fog(SKY_COLOR, 3500, 18500);
     if (view === 'above') scene.fog = null;
     loading.finish();
+    if(view==='slice') return sliceViews(renderer,scene,island,streamCity(island,renderer));
     return survey(renderer, scene, island, view);
   }
-  scene.fog = new THREE.Fog(SKY_COLOR, 800, 3000);
+  const haze = tuning.midtown.haze;
+  const atmosphere=new THREE.Fog(island ? surfaces.sky : SKY_COLOR,haze.near,haze.far);
+  scene.fog = atmosphere;
   const stream = island && streamCity(island,renderer,!!route);
   await progress('Reflections');
 
@@ -109,6 +113,7 @@ async function start(readoutElement: HTMLElement): Promise<void> {
   const rig = new ChaseRig(camera, tuning, suit);
 
   let startup = '';
+  let queryMs=0;
   let menu: Menu | undefined;
   let mapStats: ReturnType<typeof islandReadout> | undefined;
   const callbacks = {
@@ -119,6 +124,7 @@ async function start(readoutElement: HTMLElement): Promise<void> {
       const controls = run?.running ? run.boost : keys;
       suit = route ? route.tick(suit,queries.measured) : stepSuit(suit, controls, tuning, queries.measured, TICK_DT);
       mapStats?.tick(queries.ms);
+      if (route) queryMs+=queries.ms;
       run?.tick(queries.ms,suit);
       animation.tick(suit, controls, TICK_DT);
       rig.tick(suit, TICK_DT, animation.gait.impact, controls);
@@ -127,7 +133,15 @@ async function start(readoutElement: HTMLElement): Promise<void> {
       const alpha = menu?.paused ? 1 : fraction; // hold still between ticks
       suitMesh.position.lerpVectors(previousSuit.position, suit.position, alpha);
       renderer.info.reset();
+      const streamStart=route ? performance.now() : 0;
       stream?.update(suitMesh.position,suit.velocity,!!startup);
+      if (island) {
+        island.updateStage();
+        atmosphere.near=haze.near;
+        atmosphere.far=Math.max(haze.near+1,haze.far*(1+(3-haze.quality)*0.12));
+        scene.fog=haze.enabled?atmosphere:null;
+      }
+      const streamMs=route ? performance.now()-streamStart : 0;
       suitMesh.quaternion.slerpQuaternions(previousSuit.orientation, suit.orientation, alpha);
       animation.render(alpha);
       effects.render(previousSuit, suit, alpha, animation.bootCentre);
@@ -135,14 +149,18 @@ async function start(readoutElement: HTMLElement): Promise<void> {
       rig.render(suitMesh.position, alpha);
       frameSuit(rig.suitZoom);
       illuminate(suit);
+      const drawStart=route ? performance.now() : 0;
       draw();
       if (!startup) return;
-      if (route && stream) route.frame(frameSeconds,renderer,stream,startup,queries.ms);
+      if (route && stream) {
+        route.frame(frameSeconds,renderer,stream,startup,queryMs,timing,streamMs,performance.now()-drawStart);
+        queryMs=0;
+      }
       run?.frame(frameSeconds,renderer.domElement,startup);
       // Counters include staging and the visible scene, reset once per frame.
       const { drawCalls, triangles } = renderer.info.render;
       mapStats?.frame(suitMesh.position, timing.intervals.worst, drawCalls, triangles);
-      readout.update(
+      if (readout.due(frameSeconds)) readout.update(
         {
           state: describeMode(suit),
           speed: suit.velocity.length(),
@@ -153,7 +171,6 @@ async function start(readoutElement: HTMLElement): Promise<void> {
           suitStats,
           layers: animation.readout(),
         },
-        frameSeconds,
       );
     },
   };
@@ -191,9 +208,9 @@ async function start(readoutElement: HTMLElement): Promise<void> {
     stream.stats.maxAttachMs=stream.stats.maxUploaded=stream.stats.maxAttached=0;
   }
   const frame = createLoop(callbacks);
-  // Optional diagnostic fences stay out of regular gameplay and route measurements.
+  // Track queue completion on diagnostic routes only. Never await it in the game loop.
   const device=backendDevice.device;
-  const timing = new FrameTiming(!route && device && params.has('traceRoof')
+  const timing = new FrameTiming(device && (route || params.has('traceRoof'))
     ? ()=>device.queue.onSubmittedWorkDone() : undefined);
   window.addEventListener('pagehide',event=>{
     if (event.persisted) return;
@@ -205,6 +222,7 @@ async function start(readoutElement: HTMLElement): Promise<void> {
     reflections.dispose();
     renderer.dispose();
   });
+  window.dispatchEvent(new CustomEvent('game-ready',{detail:{startup,backend}}));
   await renderer.setAnimationLoop(time=>timing.measure(time,frame));
 }
 

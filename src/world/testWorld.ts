@@ -14,7 +14,8 @@ export interface BoxSpec {
 export const WORLD_SIZE = 2000;
 export const TOWER: BoxSpec = { x: 0, z: 0, width: 40, depth: 40, height: 300 };
 export const islandPreview = typeof window !== 'undefined' && !new URLSearchParams(location.search).has('prototype');
-export const spawnTower = islandPreview ? { ...TOWER, ...tuning.tower } : TOWER;
+export const islandTower = { ...TOWER, ...tuning.tower };
+export const spawnTower = islandPreview ? islandTower : TOWER;
 
 const WORLD_SEED = 1;
 const BOX_COUNT = 50;

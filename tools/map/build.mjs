@@ -1,4 +1,6 @@
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { towerPlot, tuning } from '../../src/flight/tuning.ts';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, appendFileSync } from 'node:fs';
+import { credits } from './credits.mjs';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { splitFootprint } from './split.mjs';
@@ -106,7 +108,12 @@ for (const row of rows) {
   const height = Number(row.height_roof) * 0.3048;
   if (!(height > 0 && Number.isFinite(height))) { audit.unknownHeight.push(id); continue; }
   if (row.ground_elevation == null) missingGround++;
-  if (id === 252644) continue; // Site replaced by the Phase 1a tower
+  if (id === towerPlot.objectId) {
+    const centre=[tuning.tower.x,tuning.tower.z];
+    if (!inside(centre,points) || parts[0].slice(1).some(r=>inside(centre,r.map(project))))
+      throw Error('Tower centre must be inside the single replaced footprint');
+    continue;
+  }
   ids.push(id);
   const pieces = splitFootprint(box, [points,...parts[0].slice(1).map(r => r.map(project))]);
   if (pieces.length > 1) split++;
@@ -147,13 +154,13 @@ for (const {i,j,records} of [...tiles.values()].sort((a,b) => a.i-b.i || a.j-b.j
 }
 // One compressed archive of independently indexed binary tiles for the all-resident preview.
 const idHash = sha(ids.sort((a,b) => a-b).join(','));
-if (idHash !== '934d155931072480bda927ebe8d41a2dd7f1286b8887cc379bc1ae686d2b2b6b')
-  throw Error('Phase 1a inventory changed. Review accepted IDs before rebuilding.');
+if (idHash !== towerPlot.inventoryHash)
+  throw Error('Building inventory changed. Review accepted IDs before rebuilding.');
 const archive = asset('tiles', gzipSync(Buffer.concat(chunks), { level: 9 }));
 const shoreline = asset('land', gzipSync(JSON.stringify(rings)));
 const counts = Object.fromEntries(Object.entries(audit).map(([k,v]) => [k,v.length]));
 const manifest = {
-  version: 2, idHash, origin, projection: 'WGS84 tangent plane, X east, Z south, metres, flat ground',
+  version: 2, idHash, replacedFootprint: towerPlot.objectId, origin, projection: 'WGS84 tangent plane, X east, Z south, metres, flat ground',
   tileSize, stride, bounds, north, south, farthest, radius: Math.hypot(...farthest),
   sources, counts: { rows: total, buildings: ids.length, boxes: offset/stride, split, tiles: tiles.size, ...counts, missingGround },
   archive, shoreline, tiles: index
@@ -172,3 +179,8 @@ writeFileSync(out + 'ATTRIBUTION.md', [
 ].join('\n'));
 console.log(manifest.counts, { bounds, north, south, farthest, radius: manifest.radius, archive, shoreline });
 console.log('Build time (ms)', Math.round(performance.now()-start));
+// Preserve surface credits when rebuilding only the footprint snapshot.
+if (existsSync(out+'midtown.json')) {
+  const {sources:midtown}=JSON.parse(readFileSync(out+'midtown.json'));
+  appendFileSync(out+'ATTRIBUTION.md',credits(midtown));
+}
