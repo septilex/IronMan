@@ -11,6 +11,11 @@ import { facadeUniforms } from './buildingMaterial';
 const deg = Math.PI/180;
 /** Night factor shared with the tower and other emissive details. */
 export const lightState = { night: 0 };
+/** Sky colours for other materials (the river reflects these). */
+export const skyTint = {
+  horizon: uniform(new T.Color(0xe6c3a0)), zenith: uniform(new T.Color(0x9fc3e6)),
+  sun: uniform(new T.Color(0xffb06a)), sunDir: uniform(new T.Vector3(0,1,0)), night: uniform(0),
+};
 
 // Map frame: x east, z south. Azimuth clockwise from north.
 export function skyDirection(elevation: number,azimuth: number,out: T.Vector3) {
@@ -30,7 +35,12 @@ export function createSky(scene: T.Scene,renderer: T.WebGPURenderer) {
   sky.scale.setScalar(3600);
   sky.renderOrder = -200;
   sky.frustumCulled = false;
-  scene.add(sky);
+  // Groups sort before their children's renderOrder: this one draws before every other group.
+  const backdrop = new T.Group();
+  backdrop.renderOrder = -1000;
+  backdrop.name = 'sky backdrop';
+  scene.add(backdrop);
+  backdrop.add(sky);
   const envScene = new T.Scene();
   const envSky = new SkyMesh();
   envSky.scale.setScalar(50);
@@ -56,13 +66,13 @@ export function createSky(scene: T.Scene,renderer: T.WebGPURenderer) {
     haze: uniform(new T.Color()), glowColor: uniform(new T.Color()), sunDir: uniform(new T.Vector3(0,1,0)),
     near: uniform(200), far: uniform(5000), glow: uniform(0.6),
     cloud: uniform(new T.Color()), shade: uniform(new T.Color()), cover: uniform(0.5), wind: uniform(new T.Vector2(6,3)),
-    layers: uniform(2), opacity: uniform(0.85), night: uniform(0),
+    layers: uniform(2), opacity: uniform(0.85), night: uniform(0), hazeOn: uniform(1), cloudsOn: uniform(1),
   };
   const view = normalize(positionWorld.sub(cameraPosition));
   const towardSun = pow(max(dot(view,U.sunDir),0),8).mul(U.glow);
   const fogColor = mix(U.haze,U.glowColor,clamp(towardSun,0,1));
   const thin = float(1).sub(smoothstep(80,1400,positionWorld.y).mul(0.4));
-  const fogNode = fog(fogColor,rangeFogFactor(U.near,U.far).mul(thin));
+  const fogNode = fog(fogColor,pow(rangeFogFactor(U.near,U.far),1.5).mul(thin));
 
   // Cloud dome: two layers at fixed altitudes, ray-cast to infinite planes.
   const up = max(view.y,0.025);
@@ -71,7 +81,7 @@ export function createSky(scene: T.Scene,renderer: T.WebGPURenderer) {
     const p = cameraPosition.xz.add(view.xz.mul(t)).add(U.wind.mul(time).mul(speed));
     const n = mx_fractal_noise_float(vec3(p.mul(scale),seed),4,2,0.5,1).mul(0.5).add(0.5);
     const density = smoothstep(float(1).sub(U.cover),float(1.32).sub(U.cover),n);
-    const fade = smoothstep(0.03,0.22,view.y).mul(float(1).sub(smoothstep(9000,30000,t)));
+    const fade = smoothstep(0.07,0.3,view.y).mul(float(1).sub(smoothstep(9000,30000,t)));
     const lit = clamp(dot(view,U.sunDir).mul(0.35).add(0.65).sub(density.mul(0.35)),0,1);
     return { a: density.mul(fade), c: mix(U.shade,U.cloud,lit) };
   };
@@ -79,13 +89,19 @@ export function createSky(scene: T.Scene,renderer: T.WebGPURenderer) {
   const highA = high.a.mul(step(1.5,U.layers)).mul(0.7);
   const alpha = float(1).sub(float(1).sub(low.a).mul(float(1).sub(highA)));
   const cloudColor = low.c.mul(low.a).add(high.c.mul(highA).mul(float(1).sub(low.a))).div(max(alpha,0.001));
-  const cloudMat = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: T.BackSide, fog: false });
-  cloudMat.colorNode = cloudColor;
-  cloudMat.opacityNode = alpha.mul(U.opacity).mul(step(0.5,U.layers));
-  const dome = new T.Mesh(new T.SphereGeometry(3850,48,16,0,Math.PI*2,0,Math.PI/2),cloudMat);
+  // Drawn among the opaque objects right after the sky (custom blending, no depth write), so the
+  // water and ground layers that write no depth still draw over it.
+  const cloudMat = new T.MeshBasicNodeMaterial({ depthWrite: false, side: T.BackSide, fog: false,
+    blending: T.CustomBlending, blendSrc: T.SrcAlphaFactor, blendDst: T.OneMinusSrcAlphaFactor });
+  // Below and just above the horizon the dome turns into haze, so the sky meets the fogged sea and city.
+  const band = float(1).sub(smoothstep(-0.04,0.035,view.y)).mul(U.hazeOn);
+  const clouds = alpha.mul(U.opacity).mul(step(0.5,U.layers)).mul(U.cloudsOn);
+  cloudMat.colorNode = mix(cloudColor,fogColor,band);
+  cloudMat.opacityNode = max(clouds,band);
+  const dome = new T.Mesh(new T.SphereGeometry(3850,48,24),cloudMat);
   dome.renderOrder = -150;
   dome.frustumCulled = false;
-  scene.add(dome);
+  backdrop.add(dome);
 
   // Stars and moon for the night preset.
   const starPositions = new Float32Array(2400*3);
@@ -101,7 +117,7 @@ export function createSky(scene: T.Scene,renderer: T.WebGPURenderer) {
   moonMat.opacityNode = U.night;
   const moon = new T.Mesh(new T.CircleGeometry(55,32),moonMat);
   moon.renderOrder = -180; moon.frustumCulled = false;
-  scene.add(stars,moon);
+  backdrop.add(stars,moon);
   const moonDir = skyDirection(MOON.elevation,MOON.azimuth,new T.Vector3());
 
   const sunDir = new T.Vector3(), lightDir = new T.Vector3(), tmp = new T.Color();
@@ -125,6 +141,9 @@ export function createSky(scene: T.Scene,renderer: T.WebGPURenderer) {
     U.sunDir.value.copy(sunDir);
     U.cloud.value.setHex(p.cloud); U.shade.value.setHex(p.cloudShade);
     U.night.value = p.night;
+    skyTint.horizon.value.setHex(p.haze); skyTint.zenith.value.setHex(p.sky);
+    skyTint.sun.value.setHex(p.sun).multiplyScalar(Math.min(1,p.sunPower/3)); skyTint.sunDir.value.copy(lightDir);
+    skyTint.night.value = p.night;
     facadeUniforms.night.value = p.night;
     lightState.night = p.night;
     scene.background = new T.Color(p.haze);
@@ -153,7 +172,9 @@ export function createSky(scene: T.Scene,renderer: T.WebGPURenderer) {
       sky.visible = cfg.sky.enabled;
       sky.position.copy(camera.position);
       sky.showSunDisc.value = cfg.sky.quality>=2 ? 1 : 0;
-      dome.visible = cfg.clouds.enabled && cfg.clouds.quality>=2;
+      U.cloudsOn.value = cfg.clouds.enabled && cfg.clouds.quality>=2 ? 1 : 0;
+      U.hazeOn.value = cfg.haze.enabled ? 1 : 0;
+      dome.visible = U.cloudsOn.value+U.hazeOn.value>0;
       dome.position.copy(camera.position);
       U.layers.value = cfg.clouds.quality>=3 ? 2 : 1;
       U.cover.value = cfg.clouds.cover; U.opacity.value = cfg.clouds.opacity;
@@ -166,7 +187,9 @@ export function createSky(scene: T.Scene,renderer: T.WebGPURenderer) {
       const h = cfg.haze;
       scene.fogNode = h.enabled ? fogNode : null;
       U.near.value = p.hazeNear/h.density;
-      U.far.value = p.hazeFar/h.density*(0.85+0.05*h.quality);
+      // Fully hazed before the camera's far plane, so nothing pops at the edge of view.
+      const far = (camera as T.PerspectiveCamera).far ?? 4000;
+      U.far.value = Math.min(far*0.92,p.hazeFar/h.density*(0.85+0.05*h.quality));
       U.glow.value = h.glow;
       // The light frame follows the player; CSM fits the cascades to the camera.
       sun.castShadow = cfg.shadows.enabled;

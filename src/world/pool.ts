@@ -13,7 +13,7 @@ export function painted(g: T.BufferGeometry,hex: number) {
 }
 
 /** Instance placement: p0 = (x, y, z, yaw), p1 = (sx, sy, sz, free). */
-export function placedPosition(local = positionLocal) {
+export function placedPosition(local: T.Node<'vec3'> = positionLocal) {
   const p0 = attribute('p0','vec4'), p1 = attribute('p1','vec4');
   const scaled = local.mul(p1.xyz);
   const c = cos(p0.w), s = sin(p0.w);

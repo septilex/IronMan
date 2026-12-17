@@ -31,6 +31,9 @@ import { createSky } from './world/sky';
 import { loadLife } from './world/life';
 import { tallRoofs } from './world/packed';
 import { createNightLights } from './world/nightLights';
+import { createGreenery } from './world/greenery';
+import { createTraffic } from './world/traffic';
+import { createAmbient } from './world/ambient';
 import type { SkyPreset } from './flight/tuning';
 
 const SKY_COLOR = '#a9c4dc';
@@ -75,6 +78,8 @@ async function start(readoutElement: HTMLElement): Promise<void> {
   // ?preset=night picks a time of day from the URL (screenshots and testing).
   const preset = params.get('preset');
   if (preset) tuning.sky.preset = preset as SkyPreset;
+  const season = params.get('season');
+  if (season) tuning.life.season = season;
   const sky = island ? createSky(scene,renderer) : null;
   if (island && sky) {
     await progress('Streets and lights');
@@ -83,6 +88,12 @@ async function start(readoutElement: HTMLElement): Promise<void> {
     const tips = island.styles.landmarks.flatMap(site => [site.x,site.tip,site.z]);
     const lights = createNightLights(island.decor,Float32Array.from([...roofs,...tips]),life.streets);
     sky.followers.push(focus => lights.update(focus));
+    await progress('Parks, trees and traffic');
+    const green = createGreenery(island.decor,life);
+    const traffic = createTraffic(island.decor,life.streets);
+    const flagRoofs = tallRoofs(new DataView(island.archive),island.manifest.tiles,island.manifest.tileSize,tuning.life.flags.minHeight);
+    const ambient = createAmbient(island.decor,island.rings,life.streets,flagRoofs);
+    sky.followers.push(focus => { green.update(focus); traffic.update(focus); ambient.update(focus); });
   }
   if (island && view && surveyOnly) {
     scene.fog = new THREE.Fog(SKY_COLOR, 3500, 18500);

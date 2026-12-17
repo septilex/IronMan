@@ -11,3 +11,10 @@
 - Street lights glow (emissive plus bloom), but they do not cast real light on the road. A real light for every lamp would cost far too much.
 - The sun's shadows add the whole near city again to the triangle count: the readout shows about 2.7 M triangles at the tower with shadows on, against the 2 M target. Stage E quality tiers cut the shadow cascades and distance to bring this down.
 - At golden hour the sun is 7° high, so most streets sit in building shadow, as they do in real Manhattan at that hour.
+
+## Trees and life (Stage D)
+- Cars do not avoid each other. Each street has a single speed, so cars in a lane keep their spacing, but turns can make two cars overlap for a moment. They do not stop at junctions.
+- Cars drive on the flat ground. Elevated roads (parts of the FDR Drive and ramps) are driven at street level.
+- Some paths inside parks are in the centreline data, so a few cars drive and park inside Central Park.
+- Boat lanes are set a fixed distance from the shore. Boats pass through bridge piers, and in the north of the East River they keep to the southern two thirds only.
+- Tree positions inside parks are spread evenly through the park polygons. The data has no real park tree positions.

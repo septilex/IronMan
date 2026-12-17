@@ -232,6 +232,6 @@ export async function loadIsland(inventory: Inventory, renderer: THREE.WebGPURen
   });
   const decor = new THREE.Group();
   group.add(decor);
-  return { group, decor, grid, manifest, buildings: buildingCount, materials: buildings, styles, bytes, far, archive: inventory.archive, updateStage };
+  return { group, decor, grid, manifest, rings, buildings: buildingCount, materials: buildings, styles, bytes, far, archive: inventory.archive, updateStage };
 }
 export type Island = Awaited<ReturnType<typeof loadIsland>>;

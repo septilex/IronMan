@@ -26,7 +26,7 @@ export function lampSpots(streets: readonly Street[],spacing: number) {
         const x = x0+ux*d, z = z0+uz*d;
         // Alternate kerbs so each side gets a lamp every two spacings.
         const sign = Math.round(d/spacing)%2===0 ? 1 : -1;
-        out.push(x-uz*side*sign,z+ux*side*sign,Math.atan2(uz*sign,-ux*sign));
+        out.push(x-uz*side*sign,z+ux*side*sign,Math.atan2(-uz*sign,-ux*sign));
       }
       carry = spacing-((len-carry)%spacing);
     }

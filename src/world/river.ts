@@ -3,6 +3,7 @@ import {cameraPosition, color, dot, mix, normalize, positionWorld, reflect, smoo
   sin, time, uniform, uv, vec2, vec3} from 'three/tsl';
 import {surfaces as p,tuning} from '../flight/tuning';
 import {createRandom} from '../core/random';
+import {skyTint} from './sky';
 
 // Tileable slope field. At grazing angles the reflected ray samples the
 // pale horizon. A steeper downward view picks up more of the deep river.
@@ -43,9 +44,9 @@ export function makeRiver(group:T.Group,sea:T.Mesh,rings:[number,number][][]) {
   const v=normalize(positionWorld.sub(cameraPosition));
   const r=reflect(v,n);
   const fresnel=dot(v.negate(),n).clamp(0,1).oneMinus().pow(3);
-  const sky=mix(color(p.sky),color(p.dusk),smoothstep(0.1,0.7,r.y));
-  const deep=mix(color(p.river),color(p.waterTint),b.r.mul(0.66));
-  const specular=dot(r,normalize(vec3(-0.8,1,0.35))).clamp(0,1).pow(p.glint).mul(shine);
+  const sky=mix(mix(skyTint.horizon,skyTint.zenith,0.55),skyTint.zenith,smoothstep(0.1,0.7,r.y)).mul(0.72);
+  const deep=mix(color(p.river),color(p.waterTint),b.r.mul(0.66)).mul(skyTint.night.mul(-0.7).add(1));
+  const specular=skyTint.sun.mul(dot(r,skyTint.sunDir).clamp(0,1).pow(p.glint).mul(shine));
   const water=new T.MeshBasicNodeMaterial();
   water.colorNode=mix(deep,sky,fresnel.mul(p.skyPower).add(0.07).mul(shine))
     .add(specular.mul(1.7)).mul(a.g.sub(0.5).mul(0.46).add(1));

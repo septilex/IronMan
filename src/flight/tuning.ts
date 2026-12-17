@@ -68,6 +68,25 @@ export const tuning = {
     streetLights: { enabled: true, quality: 3, radius: 700, spacing: 32 },
     aviation: { enabled: true, quality: 3, minHeight: 150 },
   },
+  // Trees and city life. Nothing here is solid. season: spring, summer, autumn or winter.
+  life: {
+    season: 'summer',
+    /** Green park ground and canopy tint from the park polygons, island-wide. */
+    parks: { enabled: true, quality: 3 },
+    /** Asphalt ribbons on every street centreline outside the detailed Midtown slice. */
+    roads: { enabled: true, quality: 3 },
+    /** Street and park trees near the player. radius in m, sway in m at the crown top. */
+    trees: { enabled: true, quality: 3, radius: 520, sway: 0.35, capacity: 9000 },
+    /** Moving cars on real lanes and parked cars at the kerb. speed in m/s. */
+    cars: { enabled: true, quality: 3, radius: 480, count: 420, speed: 11, parkedSpacing: 7.5, parkedChance: 0.55 },
+    /** Flocks circling above the roofs near the player. */
+    birds: { enabled: true, quality: 3, flocks: 6, perFlock: 14 },
+    /** Boats and ferries on the Hudson and East River, with wakes. */
+    boats: { enabled: true, quality: 3, count: 18, speed: 7 },
+    /** Steam from street vents near the player, and roof flags waving in the wind. */
+    steam: { enabled: true, quality: 3, chance: 0.06 },
+    flags: { enabled: true, quality: 3, minHeight: 45, chance: 0.06 },
+  },
   streaming: {
     radius: 768, leadSeconds: 2, maxLead: 640, retention: 256, replanDistance: 16,
     readyDistance: 256, uploadsPerFrame: 1, uploadBytes: 400000, attachMs: 2,
@@ -295,7 +314,7 @@ export const facadeLook = {
  */
 export const skyPresets = {
   golden: { elevation: 7, azimuth: 252, sun: 0xffb06a, sunPower: 3.4, sky: 0x9fc3e6, ground: 0x6c5a4b, ambient: 0.85,
-    haze: 0xe6c3a0, hazeNear: 220, hazeFar: 5200, turbidity: 7, rayleigh: 2.4, mie: 0.006, exposure: 0.62, night: 0.12,
+    haze: 0xc9b6aa, hazeNear: 220, hazeFar: 5200, turbidity: 7, rayleigh: 2.4, mie: 0.006, exposure: 0.62, night: 0.12,
     cloud: 0xffd3ad, cloudShade: 0x8d7f86 },
   morning: { elevation: 14, azimuth: 105, sun: 0xffd6ad, sunPower: 3.2, sky: 0xa9c8e8, ground: 0x6a6660, ambient: 0.95,
     haze: 0xd7dde6, hazeNear: 260, hazeFar: 5600, turbidity: 5, rayleigh: 2, mie: 0.004, exposure: 0.6, night: 0,
@@ -327,3 +346,18 @@ export const propLook = {
 
 export type Tuning = typeof tuning;
 export type BandValues = Tuning['speed'];
+
+/** Leaf colours per season (sRGB): two crown tints, park ground and crown size (0 bare to 1 full). */
+export const seasonLook = {
+  spring: { leaf: [0x7fae4c,0x9cc15a], ground: 0x6f9a4a, full: 0.85 },
+  summer: { leaf: [0x4b7a34,0x5f8c3c], ground: 0x5a8240, full: 1 },
+  autumn: { leaf: [0xc0702c,0xd9a23a], ground: 0x7d7a45, full: 0.9 },
+  winter: { leaf: [0x6b5d50,0x7a6d60], ground: 0x8a8a7e, full: 0.45 },
+} as const;
+export type Season = keyof typeof seasonLook;
+
+/** Car body colours (sRGB), picked per car; yellow is the taxi share. */
+export const carLook = {
+  colours: [0xf2c200,0xf2c200,0xf2c200,0x1c1d20,0xe8e8e6,0x8c9196,0x2d3f5c,0x7a1f1f,0x3c4a3a,0xb8b2a6],
+  length: 4.6, width: 1.9, height: 1.45,
+} as const;

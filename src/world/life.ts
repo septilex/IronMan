@@ -5,7 +5,7 @@ interface LifeIndex {
   sections: Record<'streets'|'trees'|'parkTris'|'parkTrees',[number,number]>;
   counts: Record<string,number>;
 }
-export interface Street { points: Float32Array; width: number; lanes: number; twoWay: boolean; highway: boolean; length: number }
+export interface Street { points: Float32Array; width: number; lanes: number; twoWay: boolean; highway: boolean; against: boolean; length: number }
 
 /** Island-wide streets, trees and parks baked by tools/map/build-life.mjs. */
 export async function loadLife() {
@@ -21,7 +21,7 @@ export async function loadLife() {
     const points = raw.subarray(at+4,at+4+n*2);
     let length = 0;
     for (let k=1;k<n;k++) length += Math.hypot(points[k*2]!-points[k*2-2]!,points[k*2+1]!-points[k*2-1]!);
-    streets.push({ points, width: raw[at+1]!, lanes: raw[at+2]!, twoWay: (flags & 1)===1, highway: (flags & 2)===2, length });
+    streets.push({ points, width: raw[at+1]!, lanes: raw[at+2]!, twoWay: (flags & 1)===1, highway: (flags & 2)===2, against: (flags & 4)===4, length });
     at += 4+n*2;
   }
   return { streets, trees: section('trees'), parkTris: section('parkTris'), parkTrees: section('parkTrees'), counts: index.counts };
