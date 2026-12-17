@@ -193,6 +193,7 @@ export function createSky(scene: T.Scene,renderer: T.WebGPURenderer) {
       U.glow.value = h.glow;
       // The light frame follows the player; CSM fits the cascades to the camera.
       sun.castShadow = cfg.shadows.enabled;
+      if (csm.maxFar!==cfg.shadows.distance) { csm.maxFar = cfg.shadows.distance; if (csm.camera) csm.updateFrustums(); }
       sun.position.copy(focus).addScaledVector(lightDir,1500);
       sun.target.position.copy(focus);
       sun.target.updateMatrixWorld();

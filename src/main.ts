@@ -34,6 +34,8 @@ import { createNightLights } from './world/nightLights';
 import { createGreenery } from './world/greenery';
 import { createTraffic } from './world/traffic';
 import { createAmbient } from './world/ambient';
+import { createTierControl, pixelRatioFor } from './world/quality';
+import { warmUp } from './core/warm';
 import type { SkyPreset } from './flight/tuning';
 
 const SKY_COLOR = '#a9c4dc';
@@ -80,6 +82,11 @@ async function start(readoutElement: HTMLElement): Promise<void> {
   if (preset) tuning.sky.preset = preset as SkyPreset;
   const season = params.get('season');
   if (season) tuning.life.season = season;
+  const tier = params.get('tier');
+  if (tier) tuning.graphics.tier = tier;
+  // The graphics tier sets every quality slider before the sky and city layers are built.
+  let onTier = (): void => {};
+  const tiers = createTierControl(backend,tier => { console.info(`Graphics tier: ${tier}`); onTier(); });
   const sky = island ? createSky(scene,renderer) : null;
   if (island && sky) {
     await progress('Streets and lights');
@@ -124,7 +131,7 @@ async function start(readoutElement: HTMLElement): Promise<void> {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     sky?.resize();
-    renderer.setPixelRatio(run || route ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(run || route ? 1 : pixelRatioFor(tiers.active));
     renderer.setSize(run || route ? 1920 : window.innerWidth, run || route ? 1080 : window.innerHeight, !run && !route);
     if (run || route) renderer.domElement.style.cssText = 'width:100vw;height:100vh';
   };
@@ -135,6 +142,7 @@ async function start(readoutElement: HTMLElement): Promise<void> {
   const readout = new Readout(readoutElement);
   const panel = createTuningPanel(tuning, PHYSICS_VERSION, rebuild);
   if (island) panel.close();
+  onTier = () => { resize(); for (const c of panel.controllersRecursive()) c.updateDisplay(); };
 
   let suit = run ? midtownStart() : createSuitState(new THREE.Vector3(TOWER.x, TOWER.height, TOWER.z));
   let previousSuit = suit;
@@ -159,6 +167,7 @@ async function start(readoutElement: HTMLElement): Promise<void> {
     },
     render(fraction: number, frameSeconds: number) {
       const alpha = menu?.paused ? 1 : fraction; // hold still between ticks
+      if (startup) tiers.frame(frameSeconds);
       suitMesh.position.lerpVectors(previousSuit.position, suit.position, alpha);
       renderer.info.reset();
       const streamStart=route ? performance.now() : 0;
@@ -208,6 +217,8 @@ async function start(readoutElement: HTMLElement): Promise<void> {
   }
   await progress('First render');
   callbacks.render(0,0);
+  await progress('Warming up materials');
+  await warmUp(renderer,scene,camera);
   // Warm the boost materials behind the loading screen, without advancing gameplay.
   await progress('Flight materials');
   const warm = { ...suit, mode: 'Flight' as const, velocity: suit.aim.clone().multiplyScalar(tuning.speed.boost),

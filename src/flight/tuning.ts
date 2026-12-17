@@ -68,6 +68,8 @@ export const tuning = {
     streetLights: { enabled: true, quality: 3, radius: 700, spacing: 32 },
     aviation: { enabled: true, quality: 3, minHeight: 150 },
   },
+  // Graphics tier: auto, low, medium, high or ultra. Auto starts from the backend and steps down if slow.
+  graphics: { tier: 'auto', autoTargetFps: 55, autoSeconds: 4 },
   // Trees and city life. Nothing here is solid. season: spring, summer, autumn or winter.
   life: {
     season: 'summer',
@@ -361,3 +363,19 @@ export const carLook = {
   colours: [0xf2c200,0xf2c200,0xf2c200,0x1c1d20,0xe8e8e6,0x8c9196,0x2d3f5c,0x7a1f1f,0x3c4a3a,0xb8b2a6],
   length: 4.6, width: 1.9, height: 1.45,
 } as const;
+
+/**
+ * Graphics tiers. Each sets the quality sliders (1-3) and a few switches and distances.
+ * Shadow cascades are fixed when the sky is built, from the tier active at load.
+ */
+export const graphicsTiers = {
+  low: { q: 1, shadows: false, shadowDistance: 250, treeRadius: 260, cars: 160, bloom: false,
+    reflections: false, steam: false, flags: false, parapets: false, pixelRatio: 1, propsRadius: 300 },
+  medium: { q: 2, shadows: true, shadowDistance: 320, treeRadius: 360, cars: 260, bloom: true,
+    reflections: true, steam: true, flags: true, parapets: true, pixelRatio: 1, propsRadius: 420 },
+  high: { q: 2, shadows: true, shadowDistance: 480, treeRadius: 420, cars: 320, bloom: true,
+    reflections: true, steam: true, flags: true, parapets: true, pixelRatio: 1.5, propsRadius: 520 },
+  ultra: { q: 3, shadows: true, shadowDistance: 650, treeRadius: 520, cars: 420, bloom: true,
+    reflections: true, steam: true, flags: true, parapets: true, pixelRatio: 2, propsRadius: 560 },
+} as const;
+export type GraphicsTier = keyof typeof graphicsTiers;

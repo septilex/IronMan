@@ -11,6 +11,7 @@ function addControls(gui: GUI, values: object): void {
     if (key === 'forcePose') gui.add(suitTuning.animation, 'forcePose',
       ['Auto', ...poseNames, 'moving backward', 'moving right', 'moving left']);
     else if (key === 'preset') gui.add(values as Record<string, string>, key, Object.keys(skyPresets)).name('time of day');
+    else if (key === 'tier') gui.add(values as Record<string, string>, key, ['auto', 'low', 'medium', 'high', 'ultra']).name('graphics tier');
     else if (key === 'season') gui.add(values as Record<string, string>, key, Object.keys(seasonLook));
     else if(key==='quality') gui.add(values as Record<string,number>,key,1,3,1);
     else if (isLimit) gui.add(values as Record<string, number>, key, 0, 180);

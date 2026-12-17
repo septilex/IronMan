@@ -18,3 +18,8 @@
 - Some paths inside parks are in the centreline data, so a few cars drive and park inside Central Park.
 - Boat lanes are set a fixed distance from the shore. Boats pass through bridge piers, and in the north of the East River they keep to the southern two thirds only.
 - Tree positions inside parks are spread evenly through the park polygons. The data has no real park tree positions.
+
+## Speed and quality (Stage E)
+- Ultra goes over the 2 M triangle target (about 3.2 M at the tower), mostly from 3 shadow cascades and tree shadows. Ultra is never chosen automatically: Auto starts at High on WebGPU and Medium on WebGL 2.
+- Changing the tier in the panel changes shadow distance but not the number of cascades or the shadow map size. Those are set when the game loads; reload with `?tier=…` to change them.
+- Auto only steps down. A machine that could hold Ultra stays on High unless you pick Ultra yourself.
