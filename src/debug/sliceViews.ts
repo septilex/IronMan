@@ -3,9 +3,10 @@ import type {Island} from '../world/island';
 import {spawnTower} from '../world/testWorld';
 import {surfaces,tuning} from '../flight/tuning';
 import type {Stream} from '../world/stream';
+import type {Sky} from '../world/sky';
 
 // Dedicated survey lens, never installed on the gameplay camera or chase rig.
-export async function sliceViews(renderer:T.WebGPURenderer,scene:T.Scene,island:Island,stream?:Stream) {
+export async function sliceViews(renderer:T.WebGPURenderer,scene:T.Scene,island:Island,stream?:Stream,sky?:Sky) {
   const {x,z,height:h}=spawnTower;
   const views:[string,number,T.Vector3,T.Vector3][]=[
     ['map',0,new T.Vector3(0,1600,0),new T.Vector3()],
@@ -46,11 +47,14 @@ export async function sliceViews(renderer:T.WebGPURenderer,scene:T.Scene,island:
       await new Promise(requestAnimationFrame);
     }
     const lens=name==='map'?map:perspective;
-    scene.fog=lens===map?null:fog;
+    scene.fog=lens===map||sky?null:fog;
     renderer.setSize(lens===map?2048:1920,lens===map?2048:1080,false);
     perspective.fov=fov;
     lens.position.copy(at);lens.lookAt(target);
     lens.updateProjectionMatrix();
+    lens.updateMatrixWorld();
+    sky?.update(lens,target.clone().lerp(at,0.5));
+    if(sky&&lens===map) scene.fogNode=null;
     renderer.render(scene,lens);
     await device?.queue.onSubmittedWorkDone();
     await new Promise(requestAnimationFrame);

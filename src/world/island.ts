@@ -112,6 +112,7 @@ export async function loadIsland(inventory: Inventory, renderer: THREE.WebGPURen
   const shape = new THREE.Shape(outline);
   shape.holes = holes.map(r => new THREE.Path(r));
   const ground = concreteBase(shape);
+  ground.receiveShadow = true;
   ground.quaternion.setFromAxisAngle(new THREE.Vector3(1,0,0),-Math.PI/2);
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(100000,100000), new THREE.MeshBasicMaterial({ color: 0x43687e }));
   sea.quaternion.copy(ground.quaternion);

@@ -128,3 +128,16 @@ export function buffers(packed: Packed): ArrayBuffer[] {
   return list as ArrayBuffer[];
 }
 export { PROP_FLOATS };
+
+/** Roof tops (x, y, z per building) at or above minHeight, tallest box per building id. */
+export function tallRoofs(data: DataView,tiles: readonly Tile[],size: number,minHeight: number) {
+  const best = new Map<number,[number,number,number]>();
+  for (const tile of tiles) for (let n=0;n<tile.count;n++) {
+    const p = tile.offset+n*24, h = data.getFloat32(p+20,true);
+    if (h<minHeight) continue;
+    const id = data.getUint32(p,true), old = best.get(id);
+    if (old && old[1]>=h) continue;
+    best.set(id,[tile.i*size+data.getUint16(p+8,true)/100,h,tile.j*size+data.getUint16(p+10,true)/100]);
+  }
+  return Float32Array.from([...best.values()].flat());
+}

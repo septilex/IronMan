@@ -7,6 +7,15 @@ export const towerPlot = {
   inventoryHash: 'db1b1369a876def36143ffff62b36da26f478634a7d5f637efa16a7c3bf124e0',
 };
 
+// Island-wide life bake (tools/map/build-life.mjs). Metres unless noted.
+export const lifeBake = {
+  defaultWidth: 10, minTree: 5, maxTree: 17, treePerInch: 0.42,
+  greenUses: ['Flagship Park', 'Community Park', 'Neighborhood Park', 'Nature Area', 'Garden', 'Parkway',
+    'Historic House Park', 'Mall', 'Recreation Field/Courts', 'Undeveloped'],
+  woodedUses: ['Flagship Park', 'Community Park', 'Neighborhood Park', 'Nature Area', 'Parkway', 'Historic House Park', 'Undeveloped'],
+  parkSpacing: 11, clearing: 0.85, parkTree: [8, 16],
+};
+
 // Offline distances in metres. These take effect on npm run build:midtown.
 export const midtownBake = {
   halfTiles:4, parkInset:0.02, maxWidth:50, setback:1.1, zebra:3.6, gap:0.57, bar:0.52,
@@ -40,6 +49,24 @@ export const tuning = {
     parapets: { enabled: true, quality: 3, height: 1.1 },
     /** Handmade tops; the city boxes underneath stay as collision. */
     landmarks: { enabled: true, quality: 3 },
+  },
+  // Sky and light. preset: golden, morning, noon, dusk or night.
+  sky: {
+    preset: 'golden',
+    sky: { enabled: true, quality: 3 },
+    /** Sun or moon light with cascaded shadows near the player. distance: last cascade (m). */
+    shadows: { enabled: true, quality: 3, distance: 650, bias: -0.0004 },
+    /** Up to three cloud layers; cover 0 clear to 1 overcast; wind in m/s. */
+    clouds: { enabled: true, quality: 3, cover: 0.48, wind: 9, opacity: 0.85 },
+    /** Distance haze tinted by the sky; glow brightens it toward the sun (cheap light shafts). */
+    haze: { enabled: true, quality: 3, density: 1, glow: 0.65 },
+    /** Image-based sky light: glass and metal reflect the sky. */
+    reflections: { enabled: true, quality: 3 },
+    /** Filmic tone mapping. */
+    tone: { enabled: true, exposure: 1 },
+    /** Night details: street lights near the player, red aviation blinkers on tall roofs. */
+    streetLights: { enabled: true, quality: 3, radius: 700, spacing: 32 },
+    aviation: { enabled: true, quality: 3, minHeight: 150 },
   },
   streaming: {
     radius: 768, leadSeconds: 2, maxLead: 640, retention: 256, replanDistance: 16,
@@ -261,6 +288,29 @@ export const facadeLook = {
   /** Floor heights from PLUTO are clamped to this range (m). */
   floorRange: [2.7, 6.5],
 } as const;
+
+/**
+ * Time-of-day presets. Angles in degrees: sun elevation above the horizon and azimuth
+ * clockwise from map north. Colours sRGB. night: 0 day to 1 full night (lit windows).
+ */
+export const skyPresets = {
+  golden: { elevation: 7, azimuth: 252, sun: 0xffb06a, sunPower: 3.4, sky: 0x9fc3e6, ground: 0x6c5a4b, ambient: 0.85,
+    haze: 0xe6c3a0, hazeNear: 220, hazeFar: 5200, turbidity: 7, rayleigh: 2.4, mie: 0.006, exposure: 0.62, night: 0.12,
+    cloud: 0xffd3ad, cloudShade: 0x8d7f86 },
+  morning: { elevation: 14, azimuth: 105, sun: 0xffd6ad, sunPower: 3.2, sky: 0xa9c8e8, ground: 0x6a6660, ambient: 0.95,
+    haze: 0xd7dde6, hazeNear: 260, hazeFar: 5600, turbidity: 5, rayleigh: 2, mie: 0.004, exposure: 0.6, night: 0,
+    cloud: 0xfff0e0, cloudShade: 0x9aa2b0 },
+  noon: { elevation: 62, azimuth: 185, sun: 0xfff4e6, sunPower: 3.4, sky: 0xa8c9ee, ground: 0x6e6a64, ambient: 0.6,
+    haze: 0xc6d6e6, hazeNear: 320, hazeFar: 6800, turbidity: 3, rayleigh: 1.2, mie: 0.003, exposure: 0.42, night: 0,
+    cloud: 0xffffff, cloudShade: 0xa5adb8 },
+  dusk: { elevation: -1.5, azimuth: 258, sun: 0xff7a52, sunPower: 1.1, sky: 0x5c5f86, ground: 0x2e2a30, ambient: 0.6,
+    haze: 0x9a7f8e, hazeNear: 180, hazeFar: 4200, turbidity: 9, rayleigh: 3, mie: 0.01, exposure: 0.95, night: 0.75,
+    cloud: 0xf3a08f, cloudShade: 0x4b4258 },
+  night: { elevation: -18, azimuth: 300, sun: 0x9fb4d8, sunPower: 0.35, sky: 0x1a2540, ground: 0x0c0d12, ambient: 0.32,
+    haze: 0x1b2232, hazeNear: 140, hazeFar: 3600, turbidity: 2, rayleigh: 0.5, mie: 0.002, exposure: 1.25, night: 1,
+    cloud: 0x2e3546, cloudShade: 0x151924 },
+};
+export type SkyPreset = keyof typeof skyPresets;
 
 /** Rooftop clutter rules per building, applied on near tiles. Sizes in metres. */
 export const propLook = {

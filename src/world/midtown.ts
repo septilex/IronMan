@@ -145,7 +145,7 @@ export async function loadSurfaces(group:T.Group,base:T.MeshStandardMaterial,man
       const geo=geometry(layer,cells,data,info.tileSize);
       if(!geo) continue;
       const mesh=new T.Mesh(geo,material);
-      mesh.matrixAutoUpdate=false;mesh.renderOrder=parent.renderOrder;
+      mesh.matrixAutoUpdate=false;mesh.renderOrder=parent.renderOrder;mesh.receiveShadow=true;
       parent.add(mesh);
       if(layer==='covers') {
         const first=cells[0]!;

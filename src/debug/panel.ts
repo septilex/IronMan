@@ -1,6 +1,7 @@
 import GUI from 'lil-gui';
 import { suitTuning } from '../suit/suitTuning';
 import { poseNames } from '../suit/poses';
+import { skyPresets } from '../flight/tuning';
 
 /** Adds a control per number/boolean/string and a folder per nested group. */
 function addControls(gui: GUI, values: object): void {
@@ -9,6 +10,7 @@ function addControls(gui: GUI, values: object): void {
   for (const [key, value] of Object.entries(values)) {
     if (key === 'forcePose') gui.add(suitTuning.animation, 'forcePose',
       ['Auto', ...poseNames, 'moving backward', 'moving right', 'moving left']);
+    else if (key === 'preset') gui.add(values as Record<string, string>, key, Object.keys(skyPresets)).name('time of day');
     else if(key==='quality') gui.add(values as Record<string,number>,key,1,3,1);
     else if (isLimit) gui.add(values as Record<string, number>, key, 0, 180);
     else if (values === animation.poles && key === 'influence') gui.add(animation.poles, key, 0, 1);

@@ -5,3 +5,9 @@
 - The footprint data has one roof height per footprint, so ordinary buildings have no setbacks beyond what the city split into separate footprints.
 - Parapets are added only to buildings that are a single box in their tile, so split footprints do not get walls across their roofs.
 - In headless Chrome on an Intel UHD integrated GPU (ANGLE D3D11), WebGL 2 lost the device when far chunks were merged 4 × 4. Chunks are 2 × 2 to stay safe, at the cost of about 40 extra draw calls.
+
+## Sky and light (Stage C)
+- Light shafts are faked with the haze: fog colour brightens toward the sun. There is no screen-space god-ray pass, because it would add a full-screen pass on every quality tier.
+- Street lights glow (emissive plus bloom), but they do not cast real light on the road. A real light for every lamp would cost far too much.
+- The sun's shadows add the whole near city again to the triangle count: the readout shows about 2.7 M triangles at the tower with shadows on, against the 2 M target. Stage E quality tiers cut the shadow cascades and distance to bring this down.
+- At golden hour the sun is 7° high, so most streets sit in building shadow, as they do in real Manhattan at that hour.

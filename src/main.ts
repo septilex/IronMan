@@ -27,6 +27,11 @@ import { Route } from './debug/route';
 import { FrameTiming } from './debug/frameTiming';
 import { Menu } from './debug/menu';
 import { sliceViews } from './debug/sliceViews';
+import { createSky } from './world/sky';
+import { loadLife } from './world/life';
+import { tallRoofs } from './world/packed';
+import { createNightLights } from './world/nightLights';
+import type { SkyPreset } from './flight/tuning';
 
 const SKY_COLOR = '#a9c4dc';
 
@@ -67,16 +72,26 @@ async function start(readoutElement: HTMLElement): Promise<void> {
   const collisions = prepared?.world ?? await createCollisionWorld(tuning);
   const queries = timedQueries(collisions);
   scene.add(island?.group ?? createTestWorld());
+  // ?preset=night picks a time of day from the URL (screenshots and testing).
+  const preset = params.get('preset');
+  if (preset) tuning.sky.preset = preset as SkyPreset;
+  const sky = island ? createSky(scene,renderer) : null;
+  if (island && sky) {
+    await progress('Streets and lights');
+    const life = await loadLife();
+    const roofs = tallRoofs(new DataView(island.archive),island.manifest.tiles,island.manifest.tileSize,tuning.sky.aviation.minHeight);
+    const tips = island.styles.landmarks.flatMap(site => [site.x,site.tip,site.z]);
+    const lights = createNightLights(island.decor,Float32Array.from([...roofs,...tips]),life.streets);
+    sky.followers.push(focus => lights.update(focus));
+  }
   if (island && view && surveyOnly) {
     scene.fog = new THREE.Fog(SKY_COLOR, 3500, 18500);
     if (view === 'above') scene.fog = null;
     loading.finish();
-    if(view==='slice') return sliceViews(renderer,scene,island,streamCity(island,renderer));
+    if(view==='slice') return sliceViews(renderer,scene,island,streamCity(island,renderer),sky ?? undefined);
     return survey(renderer, scene, island, view);
   }
-  const haze = tuning.midtown.haze;
-  const atmosphere=new THREE.Fog(island ? surfaces.sky : SKY_COLOR,haze.near,haze.far);
-  scene.fog = atmosphere;
+  if (!island) scene.fog = new THREE.Fog(SKY_COLOR, 3500, 18500);
   const stream = island && streamCity(island,renderer,!!route);
   await progress('Reflections');
 
@@ -86,6 +101,7 @@ async function start(readoutElement: HTMLElement): Promise<void> {
   await progress('Player model');
   const { root: suitMesh, stats: suitStats, rebuild, illuminate, animation } = createSuit(reflections.texture);
   scene.add(suitMesh);
+  suitMesh.traverse(o => { o.castShadow = true; });
   await progress('Effects');
   const effects = new BoostEffects(scene, suitMesh, tuning);
   const dust = new LandingDust(scene, tuning);
@@ -96,6 +112,7 @@ async function start(readoutElement: HTMLElement): Promise<void> {
   const resize = (): void => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    sky?.resize();
     renderer.setPixelRatio(run || route ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(run || route ? 1920 : window.innerWidth, run || route ? 1080 : window.innerHeight, !run && !route);
     if (run || route) renderer.domElement.style.cssText = 'width:100vw;height:100vh';
@@ -135,12 +152,7 @@ async function start(readoutElement: HTMLElement): Promise<void> {
       renderer.info.reset();
       const streamStart=route ? performance.now() : 0;
       stream?.update(suitMesh.position,suit.velocity,!!startup);
-      if (island) {
-        island.updateStage();
-        atmosphere.near=haze.near;
-        atmosphere.far=Math.max(haze.near+1,haze.far*(1+(3-haze.quality)*0.12));
-        scene.fog=haze.enabled?atmosphere:null;
-      }
+      if (island) island.updateStage();
       const streamMs=route ? performance.now()-streamStart : 0;
       suitMesh.quaternion.slerpQuaternions(previousSuit.orientation, suit.orientation, alpha);
       animation.render(alpha);
@@ -148,6 +160,7 @@ async function start(readoutElement: HTMLElement): Promise<void> {
       dust.render(suit);
       rig.render(suitMesh.position, alpha);
       frameSuit(rig.suitZoom);
+      sky?.update(camera,suitMesh.position);
       illuminate(suit);
       const drawStart=route ? performance.now() : 0;
       draw();
